@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -209,6 +211,14 @@ fun VideoCard(
     }
 }
 
+/**
+ * A list row as wide as the screen on a phone; on a tablet it stops at a readable width and sits in the
+ * middle, instead of a 168dp thumbnail with a title running 1000dp to a More button at the far edge.
+ */
+fun Modifier.readableRow(): Modifier = fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = READABLE_ROW_WIDTH).fillMaxWidth()
+
+val READABLE_ROW_WIDTH = 840.dp
+
 /** Compact row: small thumbnail on the left. Used in search, history, playlists, related. */
 @Composable
 fun VideoRow(
@@ -227,7 +237,7 @@ fun VideoRow(
     val s = LocalSettings.current
     val branding = rememberBranding(video)
     Row(
-        modifier.fillMaxWidth()
+        modifier.readableRow()
             .background(if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
             .combinedClickable(
                 onClick = onClick ?: { if (video.isShort && !s.shortsInRegularPlayer && queue == null) actions.openShort(video) else actions.playVideo(video, queue, queueTitle) },
@@ -295,7 +305,7 @@ fun ChannelRow(channel: ChannelItem, modifier: Modifier = Modifier, subscribed: 
     val actions = LocalActions.current
     val s = LocalSettings.current
     Row(
-        modifier.fillMaxWidth().combinedClickable(onClick = { actions.openChannel(channel.url, channel.name) })
+        modifier.readableRow().combinedClickable(onClick = { actions.openChannel(channel.url, channel.name) })
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -329,7 +339,7 @@ fun VerifiedBadge() {
 fun PlaylistRow(playlist: PlaylistItem, modifier: Modifier = Modifier) {
     val actions = LocalActions.current
     Row(
-        modifier.fillMaxWidth().combinedClickable(onClick = { actions.openPlaylist(playlist.url) }).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.readableRow().combinedClickable(onClick = { actions.openPlaylist(playlist.url) }).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Top,
     ) {
         PlaylistThumb(playlist.thumbnail, playlist.count, Modifier.width(168.dp))

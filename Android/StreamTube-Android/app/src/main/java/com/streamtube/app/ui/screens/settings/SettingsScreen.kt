@@ -720,11 +720,14 @@ fun SettingsScreen(category: String?) {
 
     val categories = settingsCategories(context)
     val cat = categories.firstOrNull { it.key == category }
+    // Kept above the width switch, so turning the device across 700dp keeps the open category and the search.
+    var selected by rememberSaveable { mutableStateOf(cat?.key ?: categories.first().key) }
+    var picked by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     // Wide screens (TV, tablets, landscape): master / detail, the categories beside the chosen one's settings.
     if (maxWidth > 700.dp) {
         val isTv = com.streamtube.app.ui.LocalIsTv.current
-        var selected by rememberSaveable { mutableStateOf(cat?.key ?: categories.first().key) }
         val current = categories.firstOrNull { it.key == selected } ?: categories.first()
         // TV: the remote starts on the category being shown, not on whatever row sits beside the rail.
         val selectedFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -737,7 +740,7 @@ fun SettingsScreen(category: String?) {
             ) else BackTopBar(stringResource(R.string.settings_title))
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.width(340.dp).fillMaxHeight()) {
-                    RootSettings(s, env, categories, selected = current.key, showTopBar = false, selectedFocus = selectedFocus) { selected = it }
+                    RootSettings(s, env, categories, query, { query = it }, selected = current.key, showTopBar = false, selectedFocus = selectedFocus) { selected = it; picked = true }
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(StreamTubeTheme.extra.divider))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -755,8 +758,10 @@ fun SettingsScreen(category: String?) {
         }
         return@BoxWithConstraints
     }
+    // Narrowed while a category was open beside the list: open it as its own page, so Back still leads to the list.
+    if (cat == null && picked) LaunchedEffect(Unit) { picked = false; actions.openSettings(selected) }
     Column(Modifier.fillMaxSize()) {
-        if (cat == null) RootSettings(s, env, categories) else {
+        if (cat == null) RootSettings(s, env, categories, query, { query = it }) else {
             BackTopBar(cat.title)
             Box(Modifier.fillMaxSize()) {
                 PrefList(categoryItems(cat.key, s, env), Modifier.fillMaxSize())
@@ -783,16 +788,16 @@ private fun BusyBanner(text: String, modifier: Modifier) {
 /** The category list. In master / detail [onOpen] shows a category beside it and [selected] is lit. */
 private fun RootSettings(
     s: AppSettings, env: SettingsEnv, categories: List<SettingsCategory>,
+    query: String, onQuery: (String) -> Unit,
     selected: String? = null, showTopBar: Boolean = true,
     selectedFocus: androidx.compose.ui.focus.FocusRequester? = null,
     onOpen: (String) -> Unit = { env.actions.openSettings(it) },
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
     if (showTopBar) BackTopBar(stringResource(R.string.settings_title))
     // TV: no search box; typing with a remote is slow and the categories are all on screen.
     if (!com.streamtube.app.ui.LocalIsTv.current) Row(
         Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(StreamTubeTheme.extra.chip).padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(StreamTubeTheme.extra.chip).height(48.dp).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -800,12 +805,12 @@ private fun RootSettings(
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) Text(stringResource(R.string.settings_search), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
             BasicTextField(
-                query, { query = it }, singleLine = true,
+                query, onQuery, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.size(24.dp)) { Icon(Icons.Outlined.Close, stringResource(R.string.settings_clear)) }
+        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, stringResource(R.string.settings_clear)) }
     }
     AnimatedContent(query.isBlank(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "settingsSearch") { browsing ->
         if (browsing) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {

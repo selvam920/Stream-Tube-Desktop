@@ -91,7 +91,8 @@ data class MusicLayout(val wide: Boolean, val leftW: Dp, val artX: Dp, val artY:
 
 fun musicLayout(fullW: Dp, fullH: Dp, statusTop: Dp, video: Boolean): MusicLayout {
     // Wide screens (tablets, TV, landscape) put Up next beside the art, like YouTube Music.
-    val wide = fullW > 700.dp
+    // Landscape only: a portrait tablet stacks, which leaves the art room to be big.
+    val wide = fullW > 560.dp && fullW > fullH * 1.1f
     val leftW = if (wide) fullW - (fullW * 0.4f).coerceIn(320.dp, 440.dp) else fullW
     val top = statusTop + 56.dp
     val maxH = (if (wide) fullH - top - 190.dp else fullH * 0.4f).coerceAtLeast(80.dp)

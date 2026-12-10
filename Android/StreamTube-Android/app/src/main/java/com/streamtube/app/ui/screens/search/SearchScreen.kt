@@ -1,5 +1,6 @@
 package com.streamtube.app.ui.screens.search
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -344,8 +345,9 @@ private fun Results(vm: SearchViewModel, takeFocus: Boolean = false, onFocusTake
             state.loading && state.items.isEmpty() -> Column { repeat(4) { VideoCardSkeleton() } }
             state.error != null && state.items.isEmpty() -> ErrorState(state.error!!, onRetry = { vm.retry() })
             state.loaded && items.isEmpty() -> StateMessage(Icons.Outlined.SearchOff, "No results", "Try different keywords or remove filters.")
-            // TV: the same card grid as Home; channels and playlists take a whole row.
-            isTv -> {
+            // TV, tablets and landscape phones: the same card grid as Home; channels and playlists take a
+            // whole row. A portrait phone keeps the one-column list (a grid would be one column anyway).
+            isTv || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 680 -> {
                 val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
                 gridState.OnNearEnd { vm.loadMore() }
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
@@ -387,7 +389,8 @@ private fun Results(vm: SearchViewModel, takeFocus: Boolean = false, onFocusTake
 @Composable
 private fun FilterButton(active: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier.padding(start = 12.dp, end = 4.dp).height(32.dp).clip(RoundedCornerShape(8.dp))
+        // The chip looks 32dp tall; the touch area is the usual 48dp.
+        modifier.minimumInteractiveComponentSize().padding(start = 12.dp, end = 4.dp).height(32.dp).clip(RoundedCornerShape(8.dp))
             .background(if (active > 0) MaterialTheme.colorScheme.onSurface else StreamTubeTheme.extra.chip)
             .clickable(onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,

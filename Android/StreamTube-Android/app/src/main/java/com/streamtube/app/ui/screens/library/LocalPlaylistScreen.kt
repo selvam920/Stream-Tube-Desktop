@@ -1,5 +1,7 @@
 package com.streamtube.app.ui.screens.library
 
+import com.streamtube.app.ui.components.readableRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -144,8 +146,8 @@ fun LocalPlaylistScreen(id: Long) {
         }
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "header", contentType = "header") {
-                Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                    PlaylistThumb(order.firstOrNull()?.thumbnail, order.size.toLong(), Modifier.fillMaxWidth(), RoundedCornerShape(12.dp))
+                Column(Modifier.readableRow().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                    PlaylistThumb(order.firstOrNull()?.thumbnail, order.size.toLong(), Modifier.widthIn(max = 480.dp).fillMaxWidth(), RoundedCornerShape(12.dp))
                     Spacer(Modifier.height(14.dp))
                     Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))

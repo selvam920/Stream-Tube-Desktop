@@ -1,5 +1,6 @@
 package com.streamtube.app.ui.screens.channel
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,7 +79,10 @@ internal fun HomeTab(vm: ChannelViewModel, d: ChannelDetails) {
             home.featured?.let { f ->
                 item(key = "featured") {
                     val v = f.copy(channelAvatar = f.channelAvatar ?: d.avatar, channelName = f.channelName.ifBlank { d.name }, channelUrl = f.channelUrl.ifBlank { d.url })
-                    VideoCard(v, progress = progress[v.id] ?: 0f)
+                    // A tablet shows the featured video at card size, not one 700dp-tall thumbnail.
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        VideoCard(v, Modifier.widthIn(max = 560.dp), progress = progress[v.id] ?: 0f)
+                    }
                 }
             }
             item(key = "layout") {

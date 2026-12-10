@@ -90,8 +90,26 @@ private val TvRippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.4
 
 /** Grid columns: the user's fixed count, else as many as fit (smaller cards on TV, as on YouTube's TV app). */
 @Composable
-fun autoGridCells(fixed: Int): GridCells =
-    if (fixed > 0) GridCells.Fixed(fixed) else GridCells.Adaptive(if (LocalIsTv.current) 260.dp else 340.dp)
+fun autoGridCells(fixed: Int): GridCells = when {
+    fixed <= 0 -> GridCells.Adaptive(if (LocalIsTv.current) 260.dp else 340.dp)
+    LocalIsTv.current -> GridCells.Fixed(fixed)
+    // Off TV a fixed count never squeezes a card under ~300dp: a 3-4 column setting is 1 column on a phone.
+    else -> FixedAtLeast(fixed, 300.dp)
+}
+
+/** [fixed] columns, fewer when the width can't give each one [minSize]. */
+private class FixedAtLeast(private val fixed: Int, private val minSize: androidx.compose.ui.unit.Dp) : GridCells {
+    override fun androidx.compose.ui.unit.Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val fit = ((availableSize + spacing) / (minSize.roundToPx() + spacing)).coerceAtLeast(1)
+        val count = fixed.coerceAtMost(fit)
+        val total = availableSize - spacing * (count - 1)
+        val base = total / count
+        val extra = total % count
+        return List(count) { base + if (it < extra) 1 else 0 }
+    }
+    override fun equals(other: Any?) = other is FixedAtLeast && other.fixed == fixed && other.minSize == minSize
+    override fun hashCode() = fixed * 31 + minSize.hashCode()
+}
 
 /**
  * TV: a white ring round a focused button and a light tint instead of the accent layer, which drew

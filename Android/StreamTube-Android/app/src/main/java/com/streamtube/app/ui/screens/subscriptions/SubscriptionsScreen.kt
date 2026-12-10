@@ -203,11 +203,14 @@ fun SubscriptionsScreen() {
                             val shorts = if (chip == 0 && !settings.hideShorts) visible.filter { it.isShort }.take(12) else emptyList()
                             val regular = if (chip == 3) visible else visible.filter { !it.isShort }
                             LazyVerticalGrid(columns, state = gridState, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp), modifier = Modifier.fillMaxSize()) {
-                                val head = if (shorts.isNotEmpty()) regular.take(3) else regular
+                                // Whole rows before the Shorts shelf (at least 3 videos), so no cell is left empty beside it.
+                                val cols = gridState.layoutInfo.maxSpan.coerceAtLeast(1)
+                                val headCount = cols * ((3 + cols - 1) / cols)
+                                val head = if (shorts.isNotEmpty()) regular.take(headCount) else regular
                                 items(head, key = { it.id }) { VideoCard(it, Modifier.animateItem(), progress = progress[it.id] ?: 0f) }
                                 if (shorts.isNotEmpty()) {
                                     item(span = { GridItemSpan(maxLineSpan) }, key = "shelf") { ShortsShelf(shorts) }
-                                    items(regular.drop(3), key = { it.id }) { VideoCard(it, Modifier.animateItem(), progress = progress[it.id] ?: 0f) }
+                                    items(regular.drop(headCount), key = { it.id }) { VideoCard(it, Modifier.animateItem(), progress = progress[it.id] ?: 0f) }
                                 }
                             }
                         }

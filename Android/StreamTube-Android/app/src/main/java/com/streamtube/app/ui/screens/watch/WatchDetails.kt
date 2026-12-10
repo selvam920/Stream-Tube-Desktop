@@ -39,6 +39,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import com.streamtube.app.ui.components.readableRow
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -162,7 +165,10 @@ fun WatchDetails(
     val listState = rememberLazyListState()
     val related = remember(d) { d?.related?.filterIsInstance<VideoItem>().orEmpty() }
 
-    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val rows = cfg.screenWidthDp >= 600 && cfg.screenWidthDp < cfg.screenHeightDp && !com.streamtube.app.ui.LocalIsTv.current
+
+    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         item(key = "title") {
             Column(Modifier.fillMaxWidth().clickable { if (d != null) onPanel(WatchPanel.Description) }.padding(horizontal = 12.dp, vertical = 12.dp)) {
                 Text(
@@ -267,7 +273,11 @@ fun WatchDetails(
         }
         if (!settings.hideRelated) {
             if (d == null && state.error == null) items(3) { VideoCardSkeleton() }
-            items(related, key = { "r" + it.id }) { r -> VideoCard(r, Modifier.animateItem()) }
+            // A portrait tablet stacks the page full width: compact rows there, as YouTube does, not 800dp-wide cards.
+            items(related, key = { "r" + it.id }) { r ->
+                if (rows) com.streamtube.app.ui.components.VideoRow(r, Modifier.animateItem().readableRow())
+                else VideoCard(r, Modifier.animateItem())
+            }
         }
     }
 }

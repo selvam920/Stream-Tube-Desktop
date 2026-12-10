@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -306,22 +307,27 @@ fun FeedGrid(
             state.loaded && regular.isEmpty() && shorts.isEmpty() -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 StateMessage(Icons.Outlined.Explore, emptyTitle, emptyMessage)
             }
-            else -> LazyVerticalGrid(
+            else -> {
+            // Whole rows before the Shorts shelf (at least 2 videos), so no cell is left empty beside it.
+            val cols by remember(gridState) { derivedStateOf { gridState.layoutInfo.maxSpan.coerceAtLeast(1) } }
+            val headCount = cols * ((2 + cols - 1) / cols)
+            LazyVerticalGrid(
                 columns = columns,
                 state = gridState,
                 contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val head = if (shelfShorts && shorts.isNotEmpty()) regular.take(2) else regular
+                val head = if (shelfShorts && shorts.isNotEmpty()) regular.take(headCount) else regular
                 videoItems(head, progress)
                 if (shorts.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "shorts-shelf") { ShortsShelf(shorts) }
                 }
-                if (shelfShorts && shorts.isNotEmpty()) videoItems(regular.drop(2), progress)
+                if (shelfShorts && shorts.isNotEmpty()) videoItems(regular.drop(headCount), progress)
                 if (state.loadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.width(28.dp)) }
                 }
                 if (state.moreError != null) item(span = { GridItemSpan(maxLineSpan) }) { ErrorState(state.moreError, onRetry = onRetryMore) }
+            }
             }
         }
     }

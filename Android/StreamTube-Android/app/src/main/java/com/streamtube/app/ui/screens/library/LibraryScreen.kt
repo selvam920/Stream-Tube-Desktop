@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -149,7 +150,8 @@ fun LibraryScreen() {
                                     }
                                     Icon(
                                         Icons.Filled.MoreVert, "More actions",
-                                        Modifier.padding(top = 4.dp).size(28.dp).clip(CircleShape).clickable { actions.showVideoMenu(v, fromHistory = true) }.padding(4.dp),
+                                        // A 44dp touch area around the 20dp dots.
+                                        Modifier.offset(x = 8.dp, y = (-4).dp).size(44.dp).clip(CircleShape).clickable { actions.showVideoMenu(v, fromHistory = true) }.padding(12.dp),
                                     )
                                 }
                             }

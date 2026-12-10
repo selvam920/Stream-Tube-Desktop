@@ -45,6 +45,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -262,8 +270,10 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
         val orientation = LocalConfiguration.current.orientation
         var autoFullscreen by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { hooks.exitFullscreen.collect { if (sheet.fullscreen) { sheet.fullscreen = false; autoFullscreen = false } } }
+        // Tablets and open foldables keep the side-by-side watch page when turned; only phones jump to fullscreen.
+        val bigScreen = LocalConfiguration.current.smallestScreenWidthDp >= 600
         LaunchedEffect(orientation) {
-            if (orientation == Configuration.ORIENTATION_LANDSCAPE && hasPlayer && sheet.progress.value > 0.5f && settings.rotateToFullscreen && !sheet.fullscreen) {
+            if (orientation == Configuration.ORIENTATION_LANDSCAPE && !bigScreen && hasPlayer && sheet.progress.value > 0.5f && settings.rotateToFullscreen && !sheet.fullscreen) {
                 sheet.fullscreen = true; autoFullscreen = true
             } else if (orientation == Configuration.ORIENTATION_PORTRAIT && sheet.fullscreen && autoFullscreen && !portraitVideo) {
                 sheet.fullscreen = false; autoFullscreen = false
@@ -281,9 +291,14 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
             val dest = backStack?.destination
             val showNav = dest != null && !((dest.hasRoute<SearchRoute>() && !isTv) || (dest.hasRoute<SettingsRoute>() && !isTv) || dest.hasRoute<ShortsViewerRoute>() || (settings.shortsFullscreen && dest.hasRoute<ShortsRoute>() && !isTv) || dest.hasRoute<WebSignInRoute>() || (dest.hasRoute<AccountRoute>() && !isTv))
             // TV: the tabs sit in a rail on the left, the standard for a remote; phones keep the bottom bar.
-            val showBottomBar = showNav && !isTv
+            // Wide screens (tablets, open foldables, phones on their side) get a rail on the left instead.
+            val wideNav = !isTv && LocalConfiguration.current.screenWidthDp >= 600
+            val showBottomBar = showNav && !isTv && !wideNav
             val showRail = showNav && isTv && !sheet.fullscreen
-            val railW = if (showRail) TV_RAIL_WIDTH else 0.dp
+            val showSideRail = showNav && wideNav && !sheet.fullscreen
+            val railW = if (showRail) TV_RAIL_WIDTH else if (showSideRail) SIDE_RAIL_WIDTH else 0.dp
+            // Landscape: keep pages clear of the camera cutout and a side navigation bar.
+            val sideInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal)
             val railScope = rememberCoroutineScope()
             val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
             val pageFocusReq = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -353,7 +368,7 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
             }
 
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-              Box(Modifier.fillMaxSize().then(pageFocus)) {
+              Box(Modifier.fillMaxSize().windowInsetsPadding(sideInsets).then(pageFocus)) {
                 NavHost(
                     navController = nav,
                     startDestination = start,
@@ -399,6 +414,29 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
                             }
                         }
                         Spacer(Modifier.height(navInset))
+                    }
+                }
+
+                if (showSideRail) {
+                    NavigationRail(
+                        Modifier.align(Alignment.TopStart).width(SIDE_RAIL_WIDTH).padding(bottom = miniSpace),
+                        containerColor = MaterialTheme.colorScheme.background,
+                        windowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        tabs.forEach { t ->
+                            val selected = currentTab == t.route::class.qualifiedName
+                            NavigationRailItem(
+                                selected = selected, onClick = { selectTab(t) },
+                                icon = { Icon(if (selected) t.iconSelected else t.icon, stringResource(t.label)) },
+                                label = if (settings.showNavLabels) ({ Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
+                                colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onSurface, selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurface, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = StreamTubeTheme.extra.chip,
+                                ),
+                            )
+                        }
                     }
                 }
 
@@ -551,12 +589,14 @@ private fun BottomItem(tab: Tab, selected: Boolean, showLabel: Boolean, modifier
         androidx.compose.animation.Crossfade(selected, label = "navIcon") { sel ->
             Icon(if (sel) tab.iconSelected else tab.icon, stringResource(tab.label), Modifier.size(if (showLabel) 24.dp else 26.dp))
         }
-        if (showLabel) Text(stringResource(tab.label), fontSize = 10.sp, lineHeight = 14.sp, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        if (showLabel) Text(stringResource(tab.label), fontSize = 10.sp, lineHeight = 14.sp, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** The slim TV rail: icons only. It widens over the page, with labels, while the remote is in it. */
 private val TV_RAIL_WIDTH = 56.dp
+/** Touch screens 600dp and wider: Material's navigation rail. */
+private val SIDE_RAIL_WIDTH = 80.dp
 private val TV_RAIL_OPEN_WIDTH = 188.dp
 
 private val LocalRailOpen = androidx.compose.runtime.compositionLocalOf { false }

@@ -1,5 +1,7 @@
 package com.streamtube.app.ui.screens.playlist
 
+import com.streamtube.app.ui.components.readableRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -175,8 +177,9 @@ fun PlaylistScreen(url: String) {
 private fun PlaylistHeader(d: PlaylistDetails, items: List<VideoItem>, shuffling: Boolean, onPlay: () -> Unit, onShuffle: () -> Unit) {
     val actions = LocalActions.current
     var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-        PlaylistThumb(d.thumbnail ?: items.firstOrNull()?.thumbnail, d.count, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp))
+    // On a tablet the header keeps to the list's readable width, its cover no wider than 480dp.
+    Column(Modifier.readableRow().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+        PlaylistThumb(d.thumbnail ?: items.firstOrNull()?.thumbnail, d.count, Modifier.widthIn(max = 480.dp).fillMaxWidth(), RoundedCornerShape(12.dp))
         Spacer(Modifier.height(14.dp))
         Text(d.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))

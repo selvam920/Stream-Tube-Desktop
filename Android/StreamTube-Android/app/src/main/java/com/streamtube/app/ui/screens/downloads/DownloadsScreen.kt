@@ -1,5 +1,6 @@
 package com.streamtube.app.ui.screens.downloads
 
+import com.streamtube.app.ui.components.readableRow
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
@@ -166,7 +167,7 @@ private fun DownloadRow(
     val done = d.status == DownloadEntity.DONE
     val failed = d.status == DownloadEntity.FAILED
     Row(
-        modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = { menu = true }).padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+        modifier.readableRow().combinedClickable(onClick = onOpen, onLongClick = { menu = true }).padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(StreamTubeTheme.extra.skeleton)) {

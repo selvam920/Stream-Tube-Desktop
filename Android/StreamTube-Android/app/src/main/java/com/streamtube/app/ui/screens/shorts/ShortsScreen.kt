@@ -1,5 +1,7 @@
 package com.streamtube.app.ui.screens.shorts
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -332,6 +334,8 @@ private fun androidx.compose.foundation.layout.BoxScope.ShortsSheet(target: Vide
     // TV: the remote moves into the panel when it opens, so its list can be scrolled.
     val panelFocus = remember { FocusRequester() }
     val isTv = LocalIsTv.current
+    // Off TV the panel keeps to a readable width on a wide screen, in the middle like the Short.
+    val panelWidth = if (isTv) Modifier.fillMaxWidth() else Modifier.widthIn(max = 560.dp).fillMaxWidth()
     LaunchedEffect(target != null) {
         if (isTv && target != null) { delay(350); runCatching { panelFocus.requestFocus() } }
     }
@@ -340,7 +344,7 @@ private fun androidx.compose.foundation.layout.BoxScope.ShortsSheet(target: Vide
         enter = androidx.compose.animation.slideInVertically { it }, exit = androidx.compose.animation.slideOutVertically { it },
     ) {
         Box(
-            Modifier.fillMaxWidth().fillMaxHeight(0.72f).then(Modifier.imePadding())
+            panelWidth.fillMaxHeight(0.72f).then(Modifier.imePadding())
                 .focusRequester(panelFocus).focusGroup()
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 // Hit-testing stops here, so swipes on the panel can't page the Shorts behind it.
@@ -416,10 +420,14 @@ private fun ShortPage(
         else { shorts.player.play(); tapIcon = Icons.Filled.PlayArrow }
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // A TV, a tablet or a phone on its side is wider than a Short: keep the Short upright in the middle,
+    // its rail and title beside it, instead of stretching the page across the screen.
+    val upright = isTv || maxWidth > maxHeight * 0.75f
+    // A phone on its side has little height: the rail packs tighter so it never reaches the top bar.
+    val shortScreen = maxHeight < 480.dp
     Box(
-        // A TV screen is landscape: keep the Short upright in the middle, its rail and title beside it.
-        (if (isTv) Modifier.fillMaxHeight().aspectRatio(TV_SHORT_RATIO) else Modifier.fillMaxSize()).pointerInput(active, settings.holdForSpeed, settings.holdSpeed) {
+        (if (upright) Modifier.fillMaxHeight().aspectRatio(TV_SHORT_RATIO) else Modifier.fillMaxSize()).pointerInput(active, settings.holdForSpeed, settings.holdSpeed) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = true)
                 if (!active) return@awaitEachGesture
@@ -450,10 +458,11 @@ private fun ShortPage(
         }
     ) {
         // TV: the picture keeps clear of the rail on its right, so the buttons sit beside it.
-        val picture = if (isTv) Modifier.fillMaxSize().padding(end = 64.dp) else Modifier.fillMaxSize()
+        val picture = if (upright) Modifier.fillMaxSize().padding(end = 64.dp) else Modifier.fillMaxSize()
         if (active) VideoSurface(shorts.player, picture)
         AnimatedVisibility(!active || !ready, picture, enter = androidx.compose.animation.EnterTransition.None, exit = fadeOut()) {
-            AsyncImage("https://i.ytimg.com/vi/${video.id}/oar2.jpg", null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // Upright on a wide screen the poster sits where the video will, so it doesn't jump when it starts.
+            AsyncImage("https://i.ytimg.com/vi/${video.id}/oar2.jpg", null, contentScale = if (upright && !isTv) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         AnimatedVisibility(holding, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 52.dp), enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
             Row(
@@ -496,18 +505,18 @@ private fun ShortPage(
         Box(Modifier.fillMaxWidth().height(260.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
 
         // Right action rail.
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 28.dp).focusRequester(railFocus).focusProperties { left = videoFocus }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = if (shortScreen) 12.dp else 28.dp).focusRequester(railFocus).focusProperties { left = videoFocus }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (shortScreen) 2.dp else 12.dp)) {
             val liked = rating == com.streamtube.app.data.Rating.Liked
             val disliked = rating == com.streamtube.app.data.Rating.Disliked
-            RailButton(Icons.Filled.ThumbUp, (details?.likeCount?.takeIf { it >= 0 } ?: votes?.likes)?.takeIf { it >= 0 }?.let { Format.compact(it + if (liked) 1 else 0) } ?: "Like", active = liked) {
+            RailButton(Icons.Filled.ThumbUp, (details?.likeCount?.takeIf { it >= 0 } ?: votes?.likes)?.takeIf { it >= 0 }?.let { Format.compact(it + if (liked) 1 else 0) } ?: "Like", active = liked, compact = shortScreen) {
                 rate(if (liked) com.streamtube.app.data.Rating.None else com.streamtube.app.data.Rating.Liked)
             }
-            RailButton(Icons.Filled.ThumbDown, votes?.dislikes?.takeIf { it >= 0 }?.let { Format.compact(it + if (disliked) 1 else 0) } ?: "Dislike", active = disliked) {
+            RailButton(Icons.Filled.ThumbDown, votes?.dislikes?.takeIf { it >= 0 }?.let { Format.compact(it + if (disliked) 1 else 0) } ?: "Dislike", active = disliked, compact = shortScreen) {
                 rate(if (disliked) com.streamtube.app.data.Rating.None else com.streamtube.app.data.Rating.Disliked)
             }
-            if (!settings.hideComments) RailButton(Icons.AutoMirrored.Filled.Comment, "Comments") { onComments(video) }
-            RailButton(Icons.Filled.Share, "Share") { actions.share(video.title, "https://youtube.com/shorts/${video.id}") }
-            RailButton(Icons.Filled.MoreVert, "") { actions.showVideoMenu(details?.toVideoItem()?.copy(isShort = true) ?: video) }
+            if (!settings.hideComments) RailButton(Icons.AutoMirrored.Filled.Comment, "Comments", compact = shortScreen) { onComments(video) }
+            RailButton(Icons.Filled.Share, "Share", compact = shortScreen) { actions.share(video.title, "https://youtube.com/shorts/${video.id}") }
+            RailButton(Icons.Filled.MoreVert, "", compact = shortScreen) { actions.showVideoMenu(details?.toVideoItem()?.copy(isShort = true) ?: video) }
         }
 
         // Channel and title.
@@ -621,13 +630,13 @@ private fun ShortProgress(player: Player, modifier: Modifier) {
 }
 
 @Composable
-private fun RailButton(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
+private fun RailButton(icon: ImageVector, label: String, active: Boolean = false, compact: Boolean = false, onClick: () -> Unit) {
     val pop = remember { androidx.compose.animation.core.Animatable(1f) }
     LaunchedEffect(active) {
         if (active) { pop.animateTo(1.25f, androidx.compose.animation.core.tween(110)); pop.animateTo(1f, androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioMediumBouncy)) }
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(3.dp)) {
-        Surface(shape = CircleShape, color = if (active) Color.White else Color.Black.copy(alpha = 0.3f), modifier = Modifier.size(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(if (compact) 2.dp else 3.dp)) {
+        Surface(shape = CircleShape, color = if (active) Color.White else Color.Black.copy(alpha = 0.3f), modifier = Modifier.size(if (compact) 36.dp else 40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
             Box(contentAlignment = Alignment.Center) { Icon(icon, label, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(22.dp)) }
         }
         if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)

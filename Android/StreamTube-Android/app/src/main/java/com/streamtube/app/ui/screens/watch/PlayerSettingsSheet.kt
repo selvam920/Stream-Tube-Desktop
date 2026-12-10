@@ -86,7 +86,7 @@ fun PlayerSettingsSheet(
     val isTv = com.streamtube.app.ui.LocalIsTv.current
     // TV rows stay full size: they are read from the sofa and stepped through with the remote.
     val isLandscape = cfg.screenWidthDp > cfg.screenHeightDp && !isTv
-    val body: @Composable () -> Unit = { SettingsPages(page, { page = it }, isTv, isLandscape, manager, state, zoom, onZoom, showStats, onStats, onDismiss) }
+    val body: @Composable () -> Unit = { SettingsPages(page, { page = it }, isTv, isLandscape, cfg.screenHeightDp, manager, state, zoom, onZoom, showStats, onStats, onDismiss) }
     if (isTv) {
         // TV: a panel down the right side, like YouTube's TV app. Back steps out of a sub-page first.
         androidx.compose.ui.window.Dialog(
@@ -116,7 +116,7 @@ private val LocalSelectedFocus = androidx.compose.runtime.staticCompositionLocal
 
 @Composable
 private fun SettingsPages(
-    page: Page, setPage: (Page) -> Unit, isTv: Boolean, isLandscape: Boolean,
+    page: Page, setPage: (Page) -> Unit, isTv: Boolean, isLandscape: Boolean, screenH: Int,
     manager: PlayerManager, state: PlayerState, zoom: Boolean, onZoom: (Boolean) -> Unit,
     showStats: Boolean, onStats: (Boolean) -> Unit, onDismiss: () -> Unit,
 ) {
@@ -137,7 +137,7 @@ private fun SettingsPages(
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalSelectedFocus provides if (isTv) selected else null) {
             Column(
-                Modifier.fillMaxWidth().then(if (isTv) Modifier.fillMaxHeight() else Modifier.heightIn(max = if (isLandscape) 220.dp else 560.dp))
+                Modifier.fillMaxWidth().then(if (isTv) Modifier.fillMaxHeight() else Modifier.heightIn(max = if (isLandscape) (screenH * 0.62f).dp.coerceAtLeast(220.dp) else 560.dp))
                     .focusRequester(group).focusGroup()
                     .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(top = if (isLandscape) 6.dp else 0.dp, bottom = if (isLandscape) 6.dp else 12.dp)
             ) {

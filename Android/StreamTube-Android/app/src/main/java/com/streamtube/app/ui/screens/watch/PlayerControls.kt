@@ -484,13 +484,13 @@ fun PlayerControls(
                             state.selectedCaption != null -> manager.selectCaption(null)
                             else -> manager.selectCaption(state.captions.firstOrNull { it.language?.startsWith(java.util.Locale.getDefault().language) == true }?.id ?: state.captions.first().id)
                         }
-                    }, modifier = Modifier.size(40.dp)) {
+                    }, modifier = Modifier.size(48.dp)) {
                         Icon(
                             if (state.selectedCaption != null) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaptionOff, "Captions",
                             tint = Color.White.copy(alpha = if (state.captions.isEmpty()) 0.5f else 1f), modifier = Modifier.size(22.dp),
                         )
                     }
-                    IconButton(onClick = { interaction++; onOpenSettings() }, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.Settings, "Settings", tint = Color.White, modifier = Modifier.size(22.dp)) }
+                    IconButton(onClick = { interaction++; onOpenSettings() }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Settings, "Settings", tint = Color.White, modifier = Modifier.size(22.dp)) }
                     }
                 }
 

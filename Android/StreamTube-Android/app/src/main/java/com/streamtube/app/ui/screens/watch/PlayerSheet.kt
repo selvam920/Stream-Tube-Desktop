@@ -201,7 +201,8 @@ fun PlayerSheet(
         val p = sheet.progress.value
         val fullW = maxWidth
         val fullH = maxHeight
-        val wide = !sheet.fullscreen && fullW > 700.dp
+        // Side by side only on a landscape screen: a portrait tablet stacks, which gives the video the full width.
+        val wide = !sheet.fullscreen && fullW > 700.dp && fullW > fullH
         val videoWExpanded = if (sheet.fullscreen) fullW else if (wide) fullW * 0.62f else fullW
         val aspect = state.aspectRatio.coerceIn(0.5f, 2.5f)
         val videoHExpanded = when {
@@ -221,7 +222,9 @@ fun PlayerSheet(
         val art = musicLayout(fullW, fullH, statusTop, music.video)
         // Floating window: a 16:9 video the user can move, pinch to resize and tuck into an edge.
         val floatMargin = 10.dp
-        val floatW = (fullW * sheet.floatScale).coerceIn(150.dp, (fullW - floatMargin * 2).coerceAtLeast(150.dp))
+        // Never wider than 420dp: half a tablet would cover most of the page.
+        val floatMaxW = minOf(fullW - floatMargin * 2, 420.dp).coerceAtLeast(150.dp)
+        val floatW = (fullW * sheet.floatScale).coerceIn(150.dp, floatMaxW)
         val floatH = floatW * 9f / 16f
         val floatMinY = statusTop + floatMargin
         val floatMaxY = (fullH - bottomBarHeight - floatH - floatMargin).coerceAtLeast(floatMinY)
@@ -357,9 +360,9 @@ fun PlayerSheet(
                             if (travel.getDistance() > viewConfiguration.touchSlop || zoom != 1f) moved = true
                         }
                         if (moved) {
-                            val oldW = with(density) { (fullW * sheet.floatScale).coerceIn(150.dp, fullW - floatMargin * 2).toPx() }
+                            val oldW = with(density) { (fullW * sheet.floatScale).coerceIn(150.dp, floatMaxW).toPx() }
                             if (zoom != 1f) sheet.floatScale = (sheet.floatScale * zoom).coerceIn(0.38f, 0.9f)
-                            val newW = with(density) { (fullW * sheet.floatScale).coerceIn(150.dp, fullW - floatMargin * 2).toPx() }
+                            val newW = with(density) { (fullW * sheet.floatScale).coerceIn(150.dp, floatMaxW).toPx() }
                             val x0 = if (sheet.floatX.isNaN()) fullWPx - oldW - marginPx else sheet.floatX
                             val y0 = if (sheet.floatY.isNaN()) maxYPx else sheet.floatY
                             sheet.floatX = x0 + pan.x - (newW - oldW) / 2f
@@ -536,9 +539,17 @@ fun PlayerSheet(
             // The pull tab left at the edge while the floating player is tucked away.
             if (floating && sheet.tucked != 0 && p <= 0.001f) {
                 val tabW = 22.dp
+                val touchW = 48.dp
                 val right = sheet.tucked > 0
+                // A 48dp-wide touch area around the slim visible tab.
                 Box(
-                    Modifier.offset(x = if (right) fullW - tabW else 0.dp, y = floatYDp + floatH / 2 - 36.dp)
+                    Modifier.offset(x = if (right) fullW - touchW else 0.dp, y = floatYDp + floatH / 2 - 36.dp)
+                        .size(touchW, 72.dp)
+                        .clickable(interactionSource = null, indication = null) { untuck() },
+                    contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                Box(
+                    Modifier
                         .size(tabW, 72.dp)
                         .shadow(6.dp, RoundedCornerShape(topStart = if (right) 12.dp else 0.dp, bottomStart = if (right) 12.dp else 0.dp, topEnd = if (right) 0.dp else 12.dp, bottomEnd = if (right) 0.dp else 12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
@@ -550,6 +561,7 @@ fun PlayerSheet(
                         if (right) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         "Show the mini player", tint = MaterialTheme.colorScheme.onSurface,
                     )
+                }
                 }
             }
 
@@ -564,7 +576,7 @@ fun PlayerSheet(
                     ) {
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(branding.title ?: current.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(current.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text(current.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         // Music mode: the transport of a music bar (Previous where there is room).
                         if (music.on && fullW > 600.dp) IconButton(onClick = { manager.previous() }) { Icon(Icons.Filled.SkipPrevious, "Previous") }
@@ -643,10 +655,10 @@ private fun FloatingOverlay(manager: PlayerManager, playing: Boolean, controls: 
     Box(Modifier.fillMaxSize()) {
         androidx.compose.animation.AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
-                IconButton(onClick = onExpand, modifier = Modifier.align(Alignment.TopStart).size(36.dp)) {
+                IconButton(onClick = onExpand, modifier = Modifier.align(Alignment.TopStart).size(48.dp)) {
                     Icon(Icons.Filled.OpenInFull, "Expand", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
+                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
                     Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { manager.togglePlay() }, modifier = Modifier.align(Alignment.Center).size(44.dp)) {

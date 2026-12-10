@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_now_playing">Сейчас играет</string>
+    <string name="car_recent">Недавно просмотренные</string>
+    <string name="car_playlists">Плейлисты</string>
+    <string name="car_subscriptions">Подписки</string>
+    <string name="car_playlist">Плейлист</string>
+</resources>

@@ -22,16 +22,17 @@ object MediaSources {
         OkHttpDataSource.Factory(Http.mediaClient).setUserAgent(Http.BROWSER_UA)
     }
 
-    fun metadata(d: VideoDetails): MediaMetadata = MediaMetadata.Builder()
+    /** With [cover], the item is a song (audio only, music mode): that art and the music media type. */
+    fun metadata(d: VideoDetails, cover: Uri? = null): MediaMetadata = MediaMetadata.Builder()
         .setTitle(d.title)
         .setArtist(d.channelName)
         .setDisplayTitle(d.title)
-        .setArtworkUri(Uri.parse(d.thumbnail))
-        .setMediaType(if (d.isLive) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_VIDEO)
+        .setArtworkUri(cover ?: Uri.parse(d.thumbnail))
+        .setMediaType(if (cover != null) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_VIDEO)
         .build()
 
-    fun build(d: VideoDetails, audioOnly: Boolean): MediaSource {
-        val base = MediaItem.Builder().setMediaId(d.id).setMediaMetadata(metadata(d))
+    fun build(d: VideoDetails, audioOnly: Boolean, cover: Uri? = null): MediaSource {
+        val base = MediaItem.Builder().setMediaId(d.id).setMediaMetadata(metadata(d, cover))
 
         if (d.isLive) {
             val hls = d.hlsUrl ?: d.dashUrl ?: throw IllegalStateException("This live stream has no playable source")

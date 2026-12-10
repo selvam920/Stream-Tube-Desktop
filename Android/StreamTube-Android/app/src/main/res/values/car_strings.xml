@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android Auto: the folders shown on the car's screen. -->
+    <string name="car_now_playing">Now playing</string>
+    <string name="car_recent">Recently watched</string>
+    <string name="car_playlists">Playlists</string>
+    <string name="car_subscriptions">Subscriptions</string>
+    <string name="car_playlist">Playlist</string>
+</resources>

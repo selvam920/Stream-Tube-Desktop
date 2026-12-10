@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.AudioAttributes
@@ -166,6 +167,30 @@ class PlayerManager(
     /** Set by the activity: while in picture-in-picture the app counts as visible. */
     @Volatile var inPictureInPicture = false
 
+    /**
+     * True while Android Auto (or a car's media centre) is connected. The car is music mode only:
+     * every video loads as audio, the video track stays off, and the phone shows Now playing.
+     */
+    @Volatile var carConnected = false
+        private set
+
+    fun setCarConnected(on: Boolean) {
+        if (carConnected == on) return
+        carConnected = on
+        if (on) startCarMusic()
+        else if (!_state.value.audioOnly && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            trackSelector.parameters = trackSelector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+        }
+    }
+
+    /** Music mode with the cover art, audio only, and no video decoding (also for live streams). */
+    fun startCarMusic() {
+        setMusicMode(true)
+        setMusicVideo(false)
+        trackSelector.parameters = trackSelector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        if (!_state.value.audioOnly) setAudioOnly(true)
+    }
+
     private var loadJob: Job? = null
     private var tickJob: Job? = null
     private var skippedThisView = mutableSetOf<String>()
@@ -214,7 +239,7 @@ class PlayerManager(
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                if (!_state.value.audioOnly) {
+                if (!_state.value.audioOnly && !carConnected) {
                     trackSelector.parameters = trackSelector.buildUponParameters()
                         .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
                         .build()
@@ -355,7 +380,7 @@ class PlayerManager(
                 current = video, details = null, loading = true, error = null, ended = false, offline = false,
                 segments = emptyList(), skipPrompt = null, qualities = emptyList(), captions = emptyList(),
                 audioTracks = emptyList(), aspectRatio = 16f / 9f, playingQuality = 0,
-                audioOnly = s.audioOnly, loop = it.loop || (s.loop && it.current == null),
+                audioOnly = s.audioOnly || carConnected, loop = it.loop || (s.loop && it.current == null),
                 selectedQuality = defaultQuality(),
             )
         }
@@ -387,7 +412,10 @@ class PlayerManager(
     )
 
     private fun prepare(details: VideoDetails, startMs: Long) {
-        val source = MediaSources.build(details, _state.value.audioOnly)
+        val audioOnly = _state.value.audioOnly
+        // Listening as music: the cover art (served by the app, so the car's screen can read it).
+        val cover = if (audioOnly) ArtworkProvider.coverFor(context, details.id) else null
+        val source = MediaSources.build(details, audioOnly, cover)
         player.setMediaSource(source, startMs)
         player.repeatMode = if (_state.value.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         player.prepare()

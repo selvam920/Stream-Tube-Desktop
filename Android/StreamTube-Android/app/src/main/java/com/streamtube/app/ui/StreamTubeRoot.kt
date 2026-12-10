@@ -1,6 +1,7 @@
 package com.streamtube.app.ui
 
 import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.res.stringResource
@@ -559,21 +560,29 @@ private val TV_RAIL_WIDTH = 56.dp
 private val TV_RAIL_OPEN_WIDTH = 188.dp
 
 private val LocalRailOpen = androidx.compose.runtime.compositionLocalOf { false }
+/** The rail's selected item takes this, so the remote enters the rail there. */
+private val LocalRailSelectedFocus = androidx.compose.runtime.staticCompositionLocalOf { FocusRequester() }
 
 /** TV: the tabs down the left edge, with Search at the top and Settings at the bottom. */
 @Composable
 private fun TvRail(modifier: Modifier, onFocus: (Boolean) -> Unit = {}, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val selectedFocus = remember { FocusRequester() }
     val width by androidx.compose.animation.core.animateDpAsState(if (open) TV_RAIL_OPEN_WIDTH else TV_RAIL_WIDTH, tween(160), label = "rail")
     Row(modifier.fillMaxHeight().width(width)) {
         Column(
             Modifier.weight(1f).fillMaxHeight()
                 .background(if (open) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background)
                 .statusBarsPadding().padding(vertical = 16.dp, horizontal = 6.dp)
-                .onFocusChanged { open = it.hasFocus; onFocus(it.hasFocus) }
+                .onFocusChanged {
+                    // Coming in from the page (Left), the remote lands on the page's own tab, not on
+                    // whichever item happens to sit level with where it was.
+                    if (it.hasFocus && !open) runCatching { selectedFocus.requestFocus() }
+                    open = it.hasFocus; onFocus(it.hasFocus)
+                }
                 .focusGroup(),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
-        ) { CompositionLocalProvider(LocalRailOpen provides open) { content() } }
+        ) { CompositionLocalProvider(LocalRailOpen provides open, LocalRailSelectedFocus provides selectedFocus) { content() } }
         if (!open) Box(Modifier.width(1.dp).fillMaxHeight().background(StreamTubeTheme.extra.divider))
     }
 }
@@ -581,8 +590,10 @@ private fun TvRail(modifier: Modifier, onFocus: (Boolean) -> Unit = {}, content:
 @Composable
 private fun RailItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
     val open = LocalRailOpen.current
+    val selectedFocus = LocalRailSelectedFocus.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier)
+            .clip(RoundedCornerShape(10.dp))
             .background(if (selected) StreamTubeTheme.extra.chip else Color.Transparent)
             .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -601,8 +612,10 @@ private fun AccountRailItem(selected: Boolean, onClick: () -> Unit) {
     val open = LocalRailOpen.current
     val account by LocalContainer.current.account.account.collectAsState(null)
     val label = account?.name ?: stringResource(R.string.settings_sign_in)
+    val selectedFocus = LocalRailSelectedFocus.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier)
+            .clip(RoundedCornerShape(10.dp))
             .background(if (selected) StreamTubeTheme.extra.chip else Color.Transparent)
             .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

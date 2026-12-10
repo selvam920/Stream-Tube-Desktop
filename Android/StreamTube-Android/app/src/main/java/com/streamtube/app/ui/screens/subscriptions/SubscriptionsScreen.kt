@@ -59,6 +59,12 @@ import com.streamtube.app.ui.components.ChipRow
 import com.streamtube.app.ui.components.HideOnScrollScaffold
 import com.streamtube.app.ui.components.MainTopBar
 import com.streamtube.app.ui.components.StateMessage
+import com.streamtube.app.ui.components.TvRowEnd
+import com.streamtube.app.ui.components.TvRowMessage
+import com.streamtube.app.ui.components.TvRowsPage
+import com.streamtube.app.ui.components.TvShortsShelf
+import com.streamtube.app.ui.components.TvSkeletonShelf
+import com.streamtube.app.ui.components.TvVideoShelf
 import com.streamtube.app.ui.components.VideoCard
 import com.streamtube.app.ui.components.VideoCardSkeleton
 import com.streamtube.app.ui.screens.home.ShortsShelf
@@ -81,6 +87,7 @@ class SubscriptionsViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val grid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    internal val tvRows = com.streamtube.app.ui.components.TvRows()
 
     private val _refresh = MutableStateFlow(RefreshState())
     val refresh: StateFlow<RefreshState> = _refresh.asStateFlow()
@@ -118,8 +125,14 @@ fun SubscriptionsScreen() {
     var chip by rememberSaveable { mutableIntStateOf(0) }
     val chips = listOf("All", "Today", "Videos", "Shorts", "Live")
 
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
     LaunchedEffect(subs) { subs?.let { vm.refreshIfStale(it) } }
     com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.SubscriptionsRoute) {
+        if (isTv) {
+            val col = vm.tvRows.column
+            if (col.firstVisibleItemIndex == 0 && col.firstVisibleItemScrollOffset == 0) vm.refresh() else col.animateScrollToItem(0)
+            return@OnTabReselect
+        }
         val g = vm.grid
         if (g.firstVisibleItemIndex == 0 && g.firstVisibleItemScrollOffset == 0) vm.refresh()
         else if (g.firstVisibleItemIndex > 12) g.scrollToItem(0) else g.animateScrollToItem(0)
@@ -128,6 +141,10 @@ fun SubscriptionsScreen() {
     LaunchedEffect(chip) { if (vm.grid.firstVisibleItemIndex > 0) vm.grid.scrollToItem(0) }
     LaunchedEffect(refresh.failed, refresh.running) {
         if (!refresh.running && refresh.failed > 0) actions.toast("${refresh.failed} channel${if (refresh.failed == 1) "" else "s"} couldn't be refreshed")
+    }
+    if (isTv) {
+        TvSubscriptions(vm, subs, feed, filter, progress, refresh)
+        return
     }
 
     HideOnScrollScaffold(header = {
@@ -213,5 +230,80 @@ private fun ChannelBubble(s: Subscription, onClick: () -> Unit) {
             s.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp),
         )
+    }
+}
+
+/**
+ * Subscriptions on TV: the latest uploads, Shorts, then one row per channel (the channel with the
+ * newest upload first), each ending in a card that opens the channel.
+ */
+@Composable
+private fun TvSubscriptions(
+    vm: SubscriptionsViewModel,
+    subs: List<Subscription>?,
+    feed: List<VideoItem>?,
+    filter: ContentFilter?,
+    progress: Map<String, Float>,
+    refresh: RefreshState,
+) {
+    val actions = LocalActions.current
+    val settings = LocalSettings.current
+    val visible = remember(feed, filter) {
+        val all = feed.orEmpty()
+        filter?.apply(all, allowShorts = true)?.filterIsInstance<VideoItem>() ?: all
+    }
+    val regular = remember(visible) { visible.filter { !it.isShort } }
+    val shorts = remember(visible, settings.hideShorts) { if (settings.hideShorts) emptyList() else visible.filter { it.isShort }.take(20) }
+    // The feed is newest first, so channels come in the order of their newest upload.
+    val byChannel = remember(regular) { regular.groupBy { it.channelUrl }.entries.toList() }
+    val known = remember(subs) { subs.orEmpty().associateBy { it.channelUrl } }
+    val ready = visible.isNotEmpty() || subs?.isEmpty() == true || (feed != null && !refresh.running)
+
+    TvRowsPage(
+        vm.tvRows, ready = ready, fallbackHero = regular.firstOrNull(),
+        banner = {
+            if (refresh.running) {
+                val f = if (refresh.total > 0) refresh.done.toFloat() / refresh.total else 0f
+                LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth().height(2.dp))
+            }
+        },
+    ) {
+        when {
+            subs == null -> Unit
+            subs.isEmpty() -> row("empty") {
+                TvRowMessage {
+                    StateMessage(
+                        Icons.Outlined.Subscriptions, "No subscriptions yet",
+                        "Subscribe to channels to see their latest videos here, or import your subscriptions from YouTube, NewPipe or FreeTube.",
+                        actionLabel = "Import subscriptions", onAction = { actions.openSettings("backup") },
+                    )
+                }
+            }
+            visible.isEmpty() && (feed == null || refresh.running) -> {
+                row("loading-1") { TvSkeletonShelf("Latest") }
+                row("loading-2") { TvSkeletonShelf("") }
+            }
+            visible.isEmpty() -> row("nothing") {
+                TvRowMessage {
+                    StateMessage(Icons.Outlined.Subscriptions, "Nothing new", "No new videos from your channels.", actionLabel = "Check again", onAction = { vm.refresh() })
+                }
+            }
+            else -> {
+                if (regular.isNotEmpty()) row("latest") { TvVideoShelf("Latest", regular.take(40), progress) }
+                if (shorts.size >= 3) row("shorts") { TvShortsShelf("Shorts", shorts) }
+                byChannel.forEach { (url, videos) ->
+                    row("channel-$url") {
+                        val sub = known[url]
+                        val name = sub?.name ?: videos.first().channelName
+                        val avatar = (sub?.avatar ?: videos.first().channelAvatar).takeIf { !settings.hideChannelAvatars }
+                        TvVideoShelf(
+                            name, videos, progress,
+                            leading = if (avatar != null) ({ Avatar(avatar, 26.dp) }) else null,
+                            end = TvRowEnd(Icons.Outlined.Subscriptions, "Go to channel", avatar) { actions.openChannel(url, name) },
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -94,7 +94,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     private val pagers = HashMap<HomeTab, Pager<ContentItem>>()
 
     /** TV Home: where the remote and each row are, kept while a video plays or another tab is open. */
-    internal val tvRows = TvRows()
+    internal val tvRows = com.streamtube.app.ui.components.TvRows()
 
     /** Kept here so each chip keeps its scroll position while other tabs are open. */
     val gridStates = HashMap<HomeTab, androidx.compose.foundation.lazy.grid.LazyGridState>()

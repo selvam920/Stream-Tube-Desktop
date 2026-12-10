@@ -108,6 +108,7 @@ import com.streamtube.app.data.prefs.SbCategory
 import com.streamtube.app.data.prefs.SegmentAction
 import com.streamtube.app.data.services.SponsorBlock
 import com.streamtube.app.ui.AppActions
+import com.streamtube.app.ui.isTelevision
 import com.streamtube.app.ui.LocalActions
 import com.streamtube.app.ui.LocalContainer
 import com.streamtube.app.ui.LocalSettings
@@ -267,6 +268,9 @@ private fun contentItems(s: AppSettings, e: SettingsEnv): List<PrefItem> {
             optionDescriptions = listOf("Related to what you watch, mixed with new uploads from subscriptions", "Only the latest videos from channels you follow"),
         ) { e.set(K.homeFeed, feeds[it].first) },
         PrefItem.Toggle("Hide Explore chips", "Home shows only All and Recently uploaded", "Home shows Gaming, Music, Podcasts, Live and Movies", s.hideExplore) { e.set(K.hideExplore, it) },
+    ) + (if (e.context.isTelevision()) listOf(
+        PrefItem.Toggle("Preview videos", "The focused video plays without sound at the top of the page", "The top of the page shows the thumbnail", s.tvPreview) { e.set(K.tvPreview, it) },
+    ) else emptyList()) + listOf(
         PrefItem.Group("Hidden videos"),
         PrefItem.Toggle("Hide Shorts", "Shorts are hidden from feeds, search and the Shorts shelf", "Shorts are shown", s.hideShorts) { e.set(K.hideShorts, it) },
         PrefItem.Toggle("Hide Shorts button", "The Shorts tab is removed from the navigation bar", "The Shorts tab is shown", s.hideShortsNavButton) { e.set(K.hideShortsNavButton, it) },

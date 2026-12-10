@@ -80,6 +80,8 @@ data class AppSettings(
     val hideViewCounts: Boolean = false,
     val hideSubscriberCounts: Boolean = false,
     val hideExplore: Boolean = false,
+    /** TV: the focused video plays muted in the preview at the top after a moment. */
+    val tvPreview: Boolean = true,
     val hideShortsNavButton: Boolean = false,
     val hideComments: Boolean = false,
     val hideRelated: Boolean = false,
@@ -181,6 +183,7 @@ object K {
     val hideViewCounts = booleanPreferencesKey("hide_view_counts")
     val hideSubscriberCounts = booleanPreferencesKey("hide_subscriber_counts")
     val hideExplore = booleanPreferencesKey("hide_explore")
+    val tvPreview = booleanPreferencesKey("tv_preview")
     val hideShortsNavButton = booleanPreferencesKey("hide_shorts_nav")
     val hideComments = booleanPreferencesKey("hide_comments")
     val hideRelated = booleanPreferencesKey("hide_related")
@@ -284,6 +287,7 @@ fun Preferences.toSettings(): AppSettings {
         hideViewCounts = this[K.hideViewCounts] ?: d.hideViewCounts,
         hideSubscriberCounts = this[K.hideSubscriberCounts] ?: d.hideSubscriberCounts,
         hideExplore = this[K.hideExplore] ?: d.hideExplore,
+        tvPreview = this[K.tvPreview] ?: d.tvPreview,
         hideShortsNavButton = this[K.hideShortsNavButton] ?: d.hideShortsNavButton,
         hideComments = this[K.hideComments] ?: d.hideComments,
         hideRelated = this[K.hideRelated] ?: d.hideRelated,

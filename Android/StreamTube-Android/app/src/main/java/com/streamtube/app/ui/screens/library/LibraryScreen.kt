@@ -61,6 +61,16 @@ import com.streamtube.app.ui.components.NameDialog
 import com.streamtube.app.ui.components.PlaylistThumb
 import com.streamtube.app.ui.components.SectionHeader
 import com.streamtube.app.ui.components.VideoThumbnail
+import com.streamtube.app.ui.components.TvCard
+import com.streamtube.app.ui.components.TvIconCard
+import com.streamtube.app.ui.components.TvRowEnd
+import com.streamtube.app.ui.components.TvRowMessage
+import com.streamtube.app.ui.components.TvRows
+import com.streamtube.app.ui.components.TvRowsPage
+import com.streamtube.app.ui.components.TvShelf
+import com.streamtube.app.ui.components.TvVideoShelf
+import com.streamtube.app.ui.components.tvPlainFocus
+import com.streamtube.app.data.db.HistoryEntry
 import com.streamtube.app.ui.theme.StreamTubeTheme
 import kotlinx.coroutines.launch
 
@@ -91,7 +101,11 @@ fun LibraryScreen() {
     androidx.compose.runtime.LaunchedEffect(playlistOrder) { playlistRow.scrollToItem(0) }
     val syncing by c.accountSync.running.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
-    com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.LibraryRoute) { listState.animateScrollToItem(0) }
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
+    val tv: LibraryTvState = androidx.lifecycle.viewmodel.compose.viewModel { LibraryTvState() }
+    com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.LibraryRoute) {
+        if (isTv) tv.rows.column.animateScrollToItem(0) else listState.animateScrollToItem(0)
+    }
     val refresh: () -> Unit = {
         if (!refreshing) {
             refreshing = true
@@ -104,7 +118,8 @@ fun LibraryScreen() {
         }
     }
 
-    HideOnScrollScaffold(header = { MainTopBar() }) { padding ->
+    if (isTv) TvLibrary(tv.rows, history, playlists, saved, progress, downloads.size, subs.size, account, onNewPlaylist = { creating = true })
+    else HideOnScrollScaffold(header = { MainTopBar() }) { padding ->
       com.streamtube.app.ui.components.RefreshBox(refreshing || syncing, refresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)) {
             item(key = "account") { AccountHeader(account) { actions.openAccount() } }
@@ -246,3 +261,97 @@ internal fun LibraryLink(icon: ImageVector, label: String, detail: String?, onCl
     }
 }
 
+
+/** Keeps the TV rows of the You tab while a video plays and while another tab is open. */
+class LibraryTvState : androidx.lifecycle.ViewModel() {
+    internal val rows = TvRows()
+}
+
+/**
+ * The You tab on TV, in rows like Home: your account and links, then History, Watch later, Liked
+ * videos and Playlists. The remote starts on History; Up reaches the account row.
+ */
+@Composable
+private fun TvLibrary(
+    rows: TvRows,
+    history: List<HistoryEntry>?,
+    playlists: List<PlaylistSummary>,
+    saved: List<SavedPlaylist>,
+    progress: Map<String, Float>,
+    downloads: Int,
+    channels: Int,
+    account: com.streamtube.app.data.account.AccountInfo?,
+    onNewPlaylist: () -> Unit,
+) {
+    val c = LocalContainer.current
+    val actions = LocalActions.current
+    val settings = LocalSettings.current
+    val watchLater by remember { c.library.playlistVideos(AppDatabase.WATCH_LATER) }.collectAsState(null)
+    val liked by remember { c.library.playlistVideos(AppDatabase.LIKED) }.collectAsState(null)
+    val watched = remember(history) { history.orEmpty().take(30).map { it.toVideo() } }
+    val laterVideos = remember(watchLater) { watchLater.orEmpty().map { it.toVideo() } }
+    val likedVideos = remember(liked) { liked.orEmpty().map { it.toVideo() } }
+    val own = remember(playlists) { playlists.filter { it.system == 0 } }
+
+    TvRowsPage(rows, ready = history != null && watchLater != null && liked != null, fallbackHero = watched.firstOrNull() ?: laterVideos.firstOrNull(), startRow = 1) {
+        row("you") {
+            val links = listOf<Triple<ImageVector?, String, Pair<String?, () -> Unit>>>(
+                Triple(Icons.Outlined.AccountCircle, account?.name ?: "Sign in", (account?.handle ?: if (account == null) "Like, subscribe and comment" else "Manage account") to { actions.openAccount() }),
+                Triple(Icons.Outlined.History, "History", "Everything you've watched" to { actions.openHistory() }),
+                Triple(Icons.Outlined.Download, "Downloads", (if (downloads > 0) "$downloads ${if (downloads == 1) "file" else "files"}" else null) to { actions.openDownloads() }),
+                Triple(Icons.Outlined.Subscriptions, "Subscriptions", (if (channels > 0) "$channels channels" else null) to { actions.openSubscriptionsManager() }),
+                Triple(Icons.Outlined.Settings, "Settings", null to { actions.openSettings() }),
+            )
+            TvShelf(account?.name ?: "You", links.size, key = { links[it].second }) { i, req, focused ->
+                val (icon, label, rest) = links[i]
+                TvIconCard(
+                    icon, label, rest.first, req, onFocused = tvPlainFocus(focused), onClick = rest.second,
+                    avatar = if (i == 0) account?.avatar else null,
+                )
+            }
+        }
+        row("history") {
+            if (watched.isNotEmpty()) TvVideoShelf(
+                "History", watched, progress, fromHistory = true,
+                end = TvRowEnd(Icons.Outlined.History, "View all") { actions.openHistory() },
+            )
+            else if (history != null) TvRowMessage {
+                Text(
+                    if (settings.saveWatchHistory) "Videos you watch will show up here." else "Watch history is paused.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        row("watch-later") {
+            if (laterVideos.isNotEmpty()) TvVideoShelf(
+                "Watch later", laterVideos, progress, queueTitle = "Watch later", playlistId = AppDatabase.WATCH_LATER,
+                end = TvRowEnd(Icons.Outlined.WatchLater, "Open playlist") { actions.openLocalPlaylist(AppDatabase.WATCH_LATER) },
+            )
+        }
+        row("liked") {
+            if (likedVideos.isNotEmpty()) TvVideoShelf(
+                "Liked videos", likedVideos, progress, queueTitle = "Liked videos", playlistId = AppDatabase.LIKED,
+                end = TvRowEnd(Icons.Outlined.ThumbUp, "Open playlist") { actions.openLocalPlaylist(AppDatabase.LIKED) },
+            )
+        }
+        row("playlists") {
+            val count = own.size + saved.size + 1
+            TvShelf("Playlists", count, key = { i -> if (i < own.size) "l" + own[i].id else if (i < own.size + saved.size) "s" + saved[i - own.size].url else "new" }) { i, req, focused ->
+                val onFocused = tvPlainFocus(focused)
+                when {
+                    i < own.size -> own[i].let { p ->
+                        TvCard(p.name, "${p.count} videos", req, onFocused, onClick = { actions.openLocalPlaylist(p.id) }) { m ->
+                            PlaylistThumb(p.thumbnail, p.count.toLong(), m)
+                        }
+                    }
+                    i < own.size + saved.size -> saved[i - own.size].let { p ->
+                        TvCard(p.name, p.uploader, req, onFocused, onClick = { actions.openPlaylist(p.url) }) { m ->
+                            PlaylistThumb(p.thumbnail, p.count, m)
+                        }
+                    }
+                    else -> TvIconCard(Icons.Outlined.Add, "New playlist", null, req, onFocused, onClick = onNewPlaylist)
+                }
+            }
+        }
+    }
+}

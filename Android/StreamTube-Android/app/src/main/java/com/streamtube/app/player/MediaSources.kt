@@ -63,5 +63,26 @@ object MediaSources {
         throw IllegalStateException("No playable streams were found for this video")
     }
 
+    /**
+     * A small picture-only source for the TV preview: one H.264 stream of at most 480p (the
+     * decoder every box has), else the smallest muxed stream. Null for live streams and when
+     * nothing fits; the preview then keeps showing the thumbnail.
+     */
+    fun preview(d: VideoDetails): MediaSource? {
+        if (d.isLive) return null
+        val small = d.videoStreams.filter { it.hasIndex && it.height in 144..480 }
+        val pick = small.filter { it.codecFamily == "h264" }.maxByOrNull { it.height } ?: small.minByOrNull { it.height }
+        val base = MediaItem.Builder().setMediaId("preview-" + d.id)
+        if (pick != null) {
+            val mpd = DashManifest.build(d.durationSec, listOf(pick), emptyList(), emptyList())
+            val uri = Uri.parse("https://www.youtube.com/watch?v=${d.id}")
+            val manifest = DashManifestParser().parse(uri, ByteArrayInputStream(mpd.toByteArray()))
+            return DashMediaSource.Factory(dataSourceFactory).createMediaSource(manifest, base.setUri(uri).setMimeType(MimeTypes.APPLICATION_MPD).build())
+        }
+        return d.muxedStreams.filter { it.height > 0 }.minByOrNull { it.height }?.let { s ->
+            ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(base.setUri(s.url).build())
+        }
+    }
+
     const val UNSET = C.TIME_UNSET
 }

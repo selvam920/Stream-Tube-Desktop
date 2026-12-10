@@ -171,12 +171,15 @@ class PlayerManager(
      * True while Android Auto (or a car's media centre) is connected. The car is music mode only:
      * every video loads as audio, the video track stays off, and the phone shows Now playing.
      */
-    @Volatile var carConnected = false
-        private set
+    val carConnected: Boolean get() = _car.value
+
+    private val _car = MutableStateFlow(false)
+    /** [carConnected] for the UI: Now playing offers no video while the car is connected. */
+    val car: StateFlow<Boolean> = _car.asStateFlow()
 
     fun setCarConnected(on: Boolean) {
-        if (carConnected == on) return
-        carConnected = on
+        if (_car.value == on) return
+        _car.value = on
         if (on) startCarMusic()
         else if (!_state.value.audioOnly && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             trackSelector.parameters = trackSelector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()

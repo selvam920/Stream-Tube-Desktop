@@ -136,8 +136,10 @@ fun NowPlaying(
             // A remote closes it with Back.
             if (!isTv) IconButton(onClick = onCollapse) { Icon(Icons.Rounded.KeyboardArrowDown, "Close Now playing", Modifier.size(28.dp)) }
             else Spacer(Modifier.width(48.dp))
+            // In the car only the audio loads, so there is no video to switch to.
+            val car by manager.car.collectAsState()
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Row(Modifier.clip(CircleShape).background(StreamTubeTheme.extra.chip).padding(3.dp)) {
+                if (!car) Row(Modifier.clip(CircleShape).background(StreamTubeTheme.extra.chip).padding(3.dp)) {
                     Segment("Song", !music.video) { manager.setMusicVideo(false) }
                     Segment("Video", music.video) { manager.setMusicVideo(true) }
                 }

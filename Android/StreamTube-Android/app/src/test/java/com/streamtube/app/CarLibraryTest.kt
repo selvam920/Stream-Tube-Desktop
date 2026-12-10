@@ -98,6 +98,20 @@ class CarLibraryTest {
         assertEquals(2, c.player.state.value.queue.size)
     }
 
+    @Test fun aCarConnectingShowsTheSongAndOffersNoVideo() {
+        val p = context.container.player
+        p.setMusicVideo(true)
+        p.setCarConnected(true)
+        try {
+            assertTrue("Now playing hides the Song / Video switch", p.car.value)
+            assertTrue(p.music.value.on)
+            assertFalse(p.music.value.video)
+        } finally {
+            p.setCarConnected(false)
+        }
+        assertFalse(p.car.value)
+    }
+
     @Test fun playlistsCanBeBrowsedAndPlayed() {
         val c = context.container
         val id = runBlocking {

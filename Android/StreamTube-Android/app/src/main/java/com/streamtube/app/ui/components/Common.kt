@@ -220,6 +220,11 @@ fun RefreshBox(
     modifier: Modifier = Modifier,
     content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
+    // A remote can't pull: no pull-to-refresh on TV (the tab button refreshes instead).
+    if (com.streamtube.app.ui.LocalIsTv.current) {
+        androidx.compose.foundation.layout.Box(modifier, content = content)
+        return
+    }
     val state = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier, state = state,

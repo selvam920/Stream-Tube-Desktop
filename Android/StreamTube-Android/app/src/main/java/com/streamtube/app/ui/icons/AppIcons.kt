@@ -5,6 +5,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.ui.graphics.Color
@@ -28,6 +30,8 @@ object AppIcons {
     val SubsOutlined = Icons.Outlined.Subscriptions
     val Library = Icons.Filled.VideoLibrary
     val LibraryOutlined = Icons.Outlined.VideoLibrary
+    val SearchOutlined = Icons.Outlined.Search
+    val SettingsOutlined = Icons.Outlined.Settings
 }
 
 private fun shorts(filled: Boolean): ImageVector =

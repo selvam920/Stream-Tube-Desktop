@@ -15,6 +15,16 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.streamtube.app.ui.LocalIsTv
+import com.streamtube.app.ui.isSelect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -177,10 +187,54 @@ fun PlayerControls(
     val latestSwipeUp by rememberUpdatedState(onSwipeUp)
     val latestSwipeDown by rememberUpdatedState(onSwipeDown)
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // TV remote: with the controls hidden the video holds focus; Left / Right seek, OK, Up or Down
+    // show the controls with Play focused. Back hides them again before leaving full screen.
+    val isTv = LocalIsTv.current
+    val layerFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
+    var focusPlay by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv) { if (isTv) { delay(50); runCatching { layerFocus.requestFocus() } } }
+    LaunchedEffect(visible) {
+        if (!isTv) return@LaunchedEffect
+        if (!visible) runCatching { layerFocus.requestFocus() }
+        else if (focusPlay) { delay(30); runCatching { playFocus.requestFocus() }; focusPlay = false }
+    }
+    fun keySeek(side: SeekSide) {
+        val stepMs = step * 1000L
+        manager.seekBy(if (side == SeekSide.Back) -stepMs else stepMs)
+        seekAmount = if (seekSide == side) seekAmount + step else step
+        seekSide = side; seekTick++
+    }
+    val tvKeys = if (!isTv) Modifier else Modifier.onPreviewKeyEvent { e ->
+        val down = e.type == KeyEventType.KeyDown
+        when (e.key) {
+            Key.MediaPlayPause -> { if (down) { manager.togglePlay(); interaction++ }; return@onPreviewKeyEvent true }
+            Key.MediaPlay -> { if (down && !state.isPlaying) manager.togglePlay(); return@onPreviewKeyEvent true }
+            Key.MediaPause -> { if (down && state.isPlaying) manager.togglePlay(); return@onPreviewKeyEvent true }
+            Key.MediaFastForward -> { if (down) keySeek(SeekSide.Forward); return@onPreviewKeyEvent true }
+            Key.MediaRewind -> { if (down) keySeek(SeekSide.Back); return@onPreviewKeyEvent true }
+        }
+        if (visible || scrubMs != null) {
+            // Controls showing: the remote moves between them; any key keeps them up.
+            if (down) interaction++
+            return@onPreviewKeyEvent false
+        }
+        when {
+            e.key == Key.DirectionLeft -> { if (down) keySeek(SeekSide.Back); true }
+            e.key == Key.DirectionRight -> { if (down) keySeek(SeekSide.Forward); true }
+            e.key == Key.DirectionUp || e.key == Key.DirectionDown || e.isSelect() -> {
+                if (down) { focusPlay = true; visible = true; interaction++ }
+                true
+            }
+            else -> false
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize().then(tvKeys)) {
         // Gesture layer.
         Box(
             Modifier.fillMaxSize()
+                .then(if (isTv) Modifier.focusRequester(layerFocus).focusable() else Modifier)
                 .pointerInput(Unit) {
                     // YouTube's taps: one tap shows or hides the controls; a double tap on the left or
                     // right seeks; while that seek is showing, each further tap on the same side seeks
@@ -332,6 +386,20 @@ fun PlayerControls(
             exit = fadeOut(tween(150)),
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (isTv) {
+                TvControls(
+                    manager, state, progress, scrubMs, playFocus, compact = !fullscreen,
+                    onAction = { interaction++ }, onOpenSettings = onOpenSettings,
+                    onCaptions = {
+                        when {
+                            state.captions.isEmpty() -> appActions.toast("Captions aren't available for this video")
+                            state.selectedCaption != null -> manager.selectCaption(null)
+                            else -> manager.selectCaption(state.captions.firstOrNull { it.language?.startsWith(java.util.Locale.getDefault().language) == true }?.id ?: state.captions.first().id)
+                        }
+                    },
+                )
+                return@AnimatedVisibility
+            }
             val fsPad = if (fullscreen) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)))
@@ -397,7 +465,7 @@ fun PlayerControls(
                         if (state.buffering || state.loading) {
                             CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(52.dp))
                         } else {
-                            Box(Modifier.size(68.dp).clip(CircleShape).background(ControlBg).clickable { manager.togglePlay(); interaction++ }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(68.dp).clip(CircleShape).background(ControlBg).focusRequester(playFocus).clickable { manager.togglePlay(); interaction++ }, contentAlignment = Alignment.Center) {
                                 AnimatedContent(
                                     targetState = when { state.ended -> 2; state.isPlaying -> 1; else -> 0 },
                                     transitionSpec = { (scaleIn(initialScale = 0.6f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut()) },
@@ -517,6 +585,94 @@ fun PlayerControls(
                 TextButton(onClick = { manager.retry() }) { Text("Retry", color = Color.White, fontWeight = FontWeight.SemiBold) }
             }
         }
+    }
+}
+
+/**
+ * The TV player, laid out like YouTube's TV app: title and channel at the top, the seek bar at the
+ * bottom with one row of buttons under it. No minimise arrow; Back leaves the video.
+ */
+@Composable
+private fun TvControls(
+    manager: PlayerManager,
+    state: PlayerState,
+    progress: com.streamtube.app.player.Progress,
+    scrubMs: Long?,
+    playFocus: FocusRequester,
+    compact: Boolean,
+    onAction: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCaptions: () -> Unit,
+) {
+    val settings = LocalSettings.current
+    val live = state.current?.isLive == true
+    val edge = if (compact) 12.dp else 40.dp
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.65f), 0.28f to Color.Transparent,
+                    0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f),
+                )
+            )
+        )
+        if (!compact) {
+            Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.8f).padding(horizontal = edge, vertical = 28.dp)) {
+                Text(state.current?.title.orEmpty(), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(state.current?.channelName.orEmpty(), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            }
+        }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = edge, end = edge, bottom = if (compact) 8.dp else 24.dp)) {
+            if (!live) {
+                Seekbar(
+                    positionMs = progress.positionMs, bufferedMs = progress.bufferedMs, durationMs = progress.durationMs,
+                    segments = if (settings.sbEnabled) state.segments else emptyList(),
+                    chapters = if (settings.seekbarChapters) state.details?.chapters.orEmpty() else emptyList(),
+                    showThumb = true, scrubMs = scrubMs,
+                    onScrub = { onAction() }, onSeek = { manager.seekTo(it) },
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvControlButton(Icons.Rounded.SkipPrevious, "Previous", enabled = state.hasPrevious || progress.positionMs > 3000) { manager.previous(); onAction() }
+                val playIcon = when { state.ended -> Icons.Rounded.Replay; state.isPlaying -> Icons.Rounded.Pause; else -> Icons.Rounded.PlayArrow }
+                TvControlButton(playIcon, if (state.isPlaying) "Pause" else "Play", big = true, modifier = Modifier.focusRequester(playFocus)) { manager.togglePlay(); onAction() }
+                TvControlButton(Icons.Rounded.SkipNext, "Next", enabled = state.hasNext) { manager.next(); onAction() }
+                Spacer(Modifier.width(8.dp))
+                if (live) {
+                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFCC0000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Text(
+                        Format.position(scrubMs ?: progress.positionMs) + " / " + Format.position(progress.durationMs),
+                        color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    )
+                }
+                if (state.buffering || state.loading) {
+                    Spacer(Modifier.width(4.dp))
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                TvControlButton(
+                    if (state.selectedCaption != null) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaptionOff, "Captions",
+                    enabled = state.captions.isNotEmpty(),
+                ) { onCaptions(); onAction() }
+                TvControlButton(Icons.Rounded.Settings, "Settings") { onAction(); onOpenSettings() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvControlButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, big: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val size = if (big) 52.dp else 44.dp
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(12.dp)).background(if (big) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, desc, tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(if (big) 34.dp else 26.dp))
     }
 }
 

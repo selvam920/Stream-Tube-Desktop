@@ -173,7 +173,7 @@ fun SubscriptionsScreen() {
                     }
                 }
                 val gridState = vm.grid
-                val columns = if (settings.gridColumns > 0) GridCells.Fixed(settings.gridColumns) else GridCells.Adaptive(340.dp)
+                val columns = com.streamtube.app.ui.autoGridCells(settings.gridColumns)
                 com.streamtube.app.ui.components.RefreshBox(refresh.running && all.isNotEmpty(), { vm.refresh() }, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
                     when {
                         feed == null || (all.isEmpty() && refresh.running) -> LazyVerticalGrid(columns, contentPadding = padding, userScrollEnabled = false) {

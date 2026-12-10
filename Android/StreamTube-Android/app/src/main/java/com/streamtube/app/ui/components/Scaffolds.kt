@@ -76,6 +76,15 @@ fun HideOnScrollScaffold(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
+    // TV: the header sits above the list instead of floating over it. The floating header makes the
+    // list start under it, so the remote found nothing "below" the chips and Down went nowhere.
+    if (com.streamtube.app.ui.LocalIsTv.current) {
+        Column(modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) { header() }
+            Box(Modifier.fillMaxWidth().weight(1f)) { content(PaddingValues()) }
+        }
+        return
+    }
     var headerHeight by remember { mutableIntStateOf(0) }
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -146,8 +155,11 @@ fun MainTopBar(extraActions: @Composable RowScope.() -> Unit = {}) {
         AppLogo()
         Spacer(Modifier.weight(1f))
         extraActions()
-        IconButton(onClick = { actions.openSearch() }) { Icon(Icons.Outlined.Search, stringResource(R.string.action_search)) }
-        IconButton(onClick = { actions.openSettings() }) { Icon(Icons.Outlined.Settings, stringResource(R.string.action_settings)) }
+        // On TV, Search and Settings are in the side rail.
+        if (!com.streamtube.app.ui.LocalIsTv.current) {
+            IconButton(onClick = { actions.openSearch() }) { Icon(Icons.Outlined.Search, stringResource(R.string.action_search)) }
+            IconButton(onClick = { actions.openSettings() }) { Icon(Icons.Outlined.Settings, stringResource(R.string.action_settings)) }
+        }
     }
 }
 

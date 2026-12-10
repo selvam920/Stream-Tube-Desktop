@@ -112,6 +112,13 @@ fun PlaylistScreen(url: String) {
     var shuffling by remember { mutableStateOf(false) }
     val d = vm.details
     val title = d?.name.orEmpty()
+    // A mix (from Music or a link) is listening rather than watching: offer music mode once a session.
+    val play: (VideoItem, List<VideoItem>) -> Unit = { v, list ->
+        actions.playVideo(v, list, title)
+        if (url.contains("list=RD") && c.player.shouldOfferMusicMode()) {
+            actions.toast("Listening to music? Music mode shows the cover art and keeps the player at the bottom.", "Music mode") { c.player.setMusicMode(true) }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         BackTopBar(if (listState.firstVisibleItemIndex > 0) title else "") {
@@ -137,13 +144,13 @@ fun PlaylistScreen(url: String) {
             else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item(key = "header") {
                     if (d != null) PlaylistHeader(d, state.items, shuffling,
-                        onPlay = { state.items.firstOrNull()?.let { actions.playVideo(it, state.items, d.name) } },
+                        onPlay = { state.items.firstOrNull()?.let { play(it, state.items) } },
                         onShuffle = {
                             shuffling = true
                             scope.launch {
                                 val all = vm.all().shuffled()
                                 shuffling = false
-                                all.firstOrNull()?.let { actions.playVideo(it, all, d.name) }
+                                all.firstOrNull()?.let { play(it, all) }
                             }
                         },
                     )
@@ -151,6 +158,7 @@ fun PlaylistScreen(url: String) {
                 itemsIndexed(state.items, key = { _, v -> v.id }) { i, v ->
                     VideoRow(
                         v, progress = progress[v.id] ?: 0f, queue = state.items, queueTitle = title,
+                        onClick = { play(v, state.items) },
                         leading = {
                             Text("${i + 1}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(24.dp))
                         },

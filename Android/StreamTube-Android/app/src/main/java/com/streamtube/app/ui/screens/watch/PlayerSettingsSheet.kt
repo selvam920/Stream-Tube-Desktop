@@ -28,6 +28,8 @@ import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Loop
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.AspectRatio
@@ -104,6 +106,8 @@ fun PlayerSettingsSheet(
                         ToggleRow(Icons.Outlined.Loop, "Loop video", state.loop, isLandscape) { manager.setLoop(it) }
                         if (state.current?.isLive != true) ToggleRow(Icons.Outlined.Headphones, "Audio only", state.audioOnly, isLandscape) { manager.setAudioOnly(it); onDismiss() }
                         ToggleRow(Icons.Outlined.AspectRatio, "Zoom to fill", zoom, isLandscape) { onZoom(it) }
+                        val music by manager.music.collectAsState()
+                        ToggleRow(Icons.Outlined.MusicNote, "Music mode", music.on, isLandscape) { manager.setMusicMode(it); onDismiss() }
                         MenuRow(Icons.Outlined.Bedtime, "Sleep timer", when {
                             state.sleepAtEnd -> "End of video"
                             state.sleepAt > 0 -> "${((state.sleepAt - System.currentTimeMillis()) / 60_000 + 1)} min left"

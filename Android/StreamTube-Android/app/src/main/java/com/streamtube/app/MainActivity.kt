@@ -59,6 +59,12 @@ class MainActivity : ComponentActivity(), ActivityHooks {
         }
     }
     override val exitFullscreen get() = exitFullscreenFlow
+    private val searchFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val searchRequests get() = searchFlow
+
+    // The search key on a TV remote (and keyboards) opens the app's own search.
+    override fun onSearchRequested(): Boolean = searchFlow.tryEmit(Unit).let { true }
+    override fun onSearchRequested(searchEvent: android.view.SearchEvent?): Boolean = onSearchRequested()
     private var fullscreen = false
     private var pipSourceRect: android.graphics.Rect? = null
 

@@ -281,7 +281,7 @@ fun FeedGrid(
         if (settings.hideShorts) emptyList() else visible.filterIsInstance<VideoItem>().filter { it.isShort }
     }
     val regular = remember(visible) { visible.filter { !(it is VideoItem && it.isShort) } }
-    val columns = if (settings.gridColumns > 0) GridCells.Fixed(settings.gridColumns) else GridCells.Adaptive(340.dp)
+    val columns = com.streamtube.app.ui.autoGridCells(settings.gridColumns)
 
     com.streamtube.app.ui.components.RefreshBox(state.refreshing, onRefresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
         when {

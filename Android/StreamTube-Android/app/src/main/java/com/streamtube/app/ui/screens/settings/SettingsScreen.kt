@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -712,6 +714,38 @@ fun SettingsScreen(category: String?) {
 
     val categories = settingsCategories(context)
     val cat = categories.firstOrNull { it.key == category }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Wide screens (TV, tablets, landscape): master / detail, the categories beside the chosen one's settings.
+    if (maxWidth > 700.dp) {
+        val isTv = com.streamtube.app.ui.LocalIsTv.current
+        var selected by rememberSaveable { mutableStateOf(cat?.key ?: categories.first().key) }
+        val current = categories.firstOrNull { it.key == selected } ?: categories.first()
+        Column(Modifier.fillMaxSize()) {
+            // TV: the rail and the remote's Back key do what the arrow does.
+            if (isTv) Text(
+                stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
+            ) else BackTopBar(stringResource(R.string.settings_title))
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.width(340.dp).fillMaxHeight()) {
+                    RootSettings(s, env, categories, selected = current.key, showTopBar = false) { selected = it }
+                }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(StreamTubeTheme.extra.divider))
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Text(
+                        current.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp),
+                    )
+                    Box(Modifier.fillMaxSize()) {
+                        // Keyed so each category starts at its top.
+                        androidx.compose.runtime.key(current.key) { PrefList(categoryItems(current.key, s, env), Modifier.fillMaxSize()) }
+                        busy?.let { BusyBanner(it, Modifier.align(Alignment.BottomCenter)) }
+                    }
+                }
+            }
+        }
+        return@BoxWithConstraints
+    }
     Column(Modifier.fillMaxSize()) {
         if (cat == null) RootSettings(s, env, categories) else {
             BackTopBar(cat.title)
@@ -720,6 +754,7 @@ fun SettingsScreen(category: String?) {
                 busy?.let { BusyBanner(it, Modifier.align(Alignment.BottomCenter)) }
             }
         }
+    }
     }
 }
 
@@ -736,9 +771,14 @@ private fun BusyBanner(text: String, modifier: Modifier) {
 }
 
 @Composable
-private fun RootSettings(s: AppSettings, env: SettingsEnv, categories: List<SettingsCategory>) {
+/** The category list. In master / detail [onOpen] shows a category beside it and [selected] is lit. */
+private fun RootSettings(
+    s: AppSettings, env: SettingsEnv, categories: List<SettingsCategory>,
+    selected: String? = null, showTopBar: Boolean = true,
+    onOpen: (String) -> Unit = { env.actions.openSettings(it) },
+) {
     var query by rememberSaveable { mutableStateOf("") }
-    BackTopBar(stringResource(R.string.settings_title))
+    if (showTopBar) BackTopBar(stringResource(R.string.settings_title))
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(StreamTubeTheme.extra.chip).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -760,11 +800,16 @@ private fun RootSettings(s: AppSettings, env: SettingsEnv, categories: List<Sett
         if (browsing) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "account") { AccountEntry(env) }
             items(categories, key = { it.key }) { cat ->
-                BaseRow(cat.title, cat.summary, onClick = { env.actions.openSettings(cat.key) }, leading = {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                        Icon(cat.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    }
-                })
+                Box(
+                    if (cat.key == selected) Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)).background(StreamTubeTheme.extra.chip)
+                    else if (selected != null) Modifier.padding(horizontal = 8.dp) else Modifier
+                ) {
+                    BaseRow(cat.title, cat.summary, onClick = { onOpen(cat.key) }, leading = {
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                            Icon(cat.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        }
+                    })
+                }
             }
         } else {
             val words = query.trim().lowercase().split(' ').filter { it.isNotBlank() }

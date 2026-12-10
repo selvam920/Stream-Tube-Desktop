@@ -368,8 +368,7 @@ private fun TabContent(vm: ChannelViewModel, tab: ChannelTab, d: ChannelDetails)
         else -> {
             val columns = when {
                 isShorts -> GridCells.Adaptive(120.dp)
-                settings.gridColumns > 0 -> GridCells.Fixed(settings.gridColumns)
-                else -> GridCells.Adaptive(340.dp)
+                else -> com.streamtube.app.ui.autoGridCells(settings.gridColumns)
             }
             val shorts = remember(items) { items.filterIsInstance<VideoItem>() }
             LazyVerticalGrid(

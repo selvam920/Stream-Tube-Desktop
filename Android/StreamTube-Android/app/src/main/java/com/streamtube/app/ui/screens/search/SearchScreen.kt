@@ -53,6 +53,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -87,6 +88,12 @@ import com.streamtube.app.ui.components.PlaylistRow
 import com.streamtube.app.ui.components.StateMessage
 import com.streamtube.app.ui.components.VideoCard
 import com.streamtube.app.ui.components.VideoCardSkeleton
+import com.streamtube.app.ui.components.VideoRow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import com.streamtube.app.ui.theme.StreamTubeTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -171,6 +178,8 @@ fun SearchScreen(initial: String?) {
     val vm: SearchViewModel = viewModel { SearchViewModel(c) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
     var field by remember { mutableStateOf(TextFieldValue(initial.orEmpty(), TextRange(initial.orEmpty().length))) }
     var editing by remember { mutableStateOf(initial.isNullOrBlank()) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
@@ -186,26 +195,48 @@ fun SearchScreen(initial: String?) {
         if (actions.handleLink(q.trim())) return
         field = TextFieldValue(q, TextRange(q.length))
         editing = false
-        focusManager.clearFocus()
+        // On TV the field keeps focus with the keyboard put away, so Down goes straight to the results;
+        // clearing focus would leave the remote with nothing selected.
+        if (isTv) keyboard?.hide() else focusManager.clearFocus()
         vm.submit(q)
     }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { actions.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            // TV: the rail is beside the page and the remote's Back key goes back, so no arrow.
+            if (isTv) Spacer(Modifier.width(16.dp)) else IconButton(onClick = { actions.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Row(
                 Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(StreamTubeTheme.extra.chip).padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicTextField(
                     value = field,
-                    onValueChange = { field = it; vm.input.value = it.text; editing = true },
+                    // Only a real change of text counts as typing: keyboards also report the composing
+                    // underline being dropped after Search, which used to flip the results back to suggestions.
+                    onValueChange = { v ->
+                        if (v.text != field.text) { vm.input.value = v.text; editing = true }
+                        field = v
+                    },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { go(field.text) }),
-                    modifier = Modifier.weight(1f).focusRequester(focus).onFocusChanged { if (it.isFocused) editing = true },
+                    // TV keyboards send Done, Go or Enter as often as Search: any of them searches.
+                    keyboardActions = KeyboardActions(onSearch = { go(field.text) }, onDone = { go(field.text) }, onGo = { go(field.text) }, onSend = { go(field.text) }),
+                    modifier = Modifier.weight(1f).focusRequester(focus)
+                        // A remote moves focus onto the field on its way to the results: on TV only typing
+                        // brings the suggestions back, else the results vanish whenever the field is passed over.
+                        .onFocusChanged { if (it.isFocused && !isTv) editing = true }
+                        .onPreviewKeyEvent { e ->
+                            // Some remotes report as keyboards, and Compose then moves the cursor on Up / Down
+                            // instead of leaving the field: on TV they always move focus.
+                            if (isTv && (e.key == Key.DirectionDown || e.key == Key.DirectionUp)) {
+                                if (e.type == KeyEventType.KeyDown) focusManager.moveFocus(if (e.key == Key.DirectionDown) FocusDirection.Down else FocusDirection.Up)
+                                return@onPreviewKeyEvent true
+                            }
+                            val enter = e.key == Key.Enter || e.key == Key.NumPadEnter
+                            if (enter && e.type == KeyEventType.KeyUp && field.text.isNotBlank()) { go(field.text); true } else enter
+                        },
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (field.text.isEmpty()) Text("Search or paste a YouTube link", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
@@ -278,6 +309,7 @@ private fun Results(vm: SearchViewModel) {
     var sheet by remember { mutableStateOf(false) }
     val cf by vm.contentFilter.collectAsState()
     val progress by vm.progress.collectAsState()
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
     val listState = rememberLazyListState()
     listState.OnNearEnd { vm.loadMore() }
     val items = remember(state.items, cf) { cf?.apply(state.items, allowShorts = true) ?: state.items }
@@ -291,6 +323,29 @@ private fun Results(vm: SearchViewModel) {
             state.loading && state.items.isEmpty() -> Column { repeat(4) { VideoCardSkeleton() } }
             state.error != null && state.items.isEmpty() -> ErrorState(state.error!!, onRetry = { vm.retry() })
             state.loaded && items.isEmpty() -> StateMessage(Icons.Outlined.SearchOff, "No results", "Try different keywords or remove filters.")
+            // TV: the same card grid as Home; channels and playlists take a whole row.
+            isTv -> {
+                val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                gridState.OnNearEnd { vm.loadMore() }
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    com.streamtube.app.ui.autoGridCells(com.streamtube.app.ui.LocalSettings.current.gridColumns),
+                    state = gridState, contentPadding = PaddingValues(bottom = 16.dp), modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(items.size, key = { items[it].key }, span = { i ->
+                        androidx.compose.foundation.lazy.grid.GridItemSpan(if (items[i] is VideoItem) 1 else maxLineSpan)
+                    }) { i ->
+                        when (val item = items[i]) {
+                            is VideoItem -> VideoCard(item, Modifier.animateItem(), progress = progress[item.id] ?: 0f, queue = null)
+                            is ChannelItem -> ChannelRow(item)
+                            is PlaylistItem -> PlaylistRow(item)
+                        }
+                    }
+                    if (state.loadingMore) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
+                    }
+                    if (state.moreError != null) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { ErrorState(state.moreError!!, onRetry = { vm.retryMore() }) }
+                }
+            }
             else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(items, key = { it.key }) { item ->
                     when (item) {

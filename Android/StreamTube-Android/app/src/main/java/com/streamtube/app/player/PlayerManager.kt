@@ -89,6 +89,20 @@ data class PlayerState(
 @Immutable
 data class Progress(val positionMs: Long = 0, val durationMs: Long = 0, val bufferedMs: Long = 0)
 
+/**
+ * Music mode, as in the desktop app: listening the way YouTube Music does it. The mini player
+ * becomes a music bar with the cover art, and the open player becomes "Now playing" (the cover
+ * art, or the video, with what plays next). It lasts for the session.
+ */
+@Immutable
+data class MusicMode(
+    val on: Boolean = false,
+    /** "Now playing" shows the video instead of the cover art. */
+    val video: Boolean = false,
+    /** Offered (or turned on) this session, so it isn't offered again. */
+    val offered: Boolean = false,
+)
+
 sealed interface PlayerEvent {
     data class Skipped(val segment: Segment, val fromMs: Long) : PlayerEvent
     data class Message(val text: String) : PlayerEvent
@@ -130,6 +144,21 @@ class PlayerManager(
 
     private val _progress = MutableStateFlow(Progress())
     val progress: StateFlow<Progress> = _progress.asStateFlow()
+
+    private val _music = MutableStateFlow(MusicMode())
+    val music: StateFlow<MusicMode> = _music.asStateFlow()
+
+    fun setMusicMode(on: Boolean) = _music.update { it.copy(on = on, offered = it.offered || on) }
+
+    fun setMusicVideo(video: Boolean) = _music.update { it.copy(video = video) }
+
+    /** True once a session, when a mix starts and music mode is still off: the moment to offer it. */
+    fun shouldOfferMusicMode(): Boolean {
+        val m = _music.value
+        if (m.on || m.offered) return false
+        _music.update { it.copy(offered = true) }
+        return true
+    }
 
     private val _events = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<PlayerEvent> = _events
@@ -235,6 +264,16 @@ class PlayerManager(
             s.copy(queue = q)
         }
         if (_state.value.current == null) play(video)
+    }
+
+    /** Shuffles what plays after the current video; the current one stays first. */
+    fun shuffleQueue() {
+        _state.update { s ->
+            val cur = s.queue.getOrNull(s.queueIndex) ?: return@update s
+            if (s.queue.size < 3) return@update s
+            val rest = (s.queue.take(s.queueIndex) + s.queue.drop(s.queueIndex + 1)).shuffled()
+            s.copy(queue = listOf(cur) + rest, queueIndex = 0)
+        }
     }
 
     fun removeFromQueue(index: Int) {

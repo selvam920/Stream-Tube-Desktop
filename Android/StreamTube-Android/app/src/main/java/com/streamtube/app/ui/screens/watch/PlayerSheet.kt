@@ -51,6 +51,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -175,10 +177,18 @@ fun PlayerSheet(
     var stats by remember { mutableStateOf(false) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val onLink = rememberLinkHandler(manager) { sheet.panel = null }
+    val music by manager.music.collectAsState()
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
+    // Turning music mode on leaves fullscreen and closes any panel, as on the desktop.
+    LaunchedEffect(music.on) { if (music.on) { sheet.fullscreen = false; sheet.panel = null } }
+    // TV only plays full screen (or as music mode's Now playing): never the phone's watch page.
+    LaunchedEffect(isTv, music.on, sheet.fullscreen) { if (isTv && !music.on && !sheet.fullscreen) sheet.fullscreen = true }
 
     BackHandler(enabled = sheet.progress.targetValue > 0.5f) {
         when {
             sheet.panel != null -> sheet.panel = null
+            // TV has no watch page and no mini player: Back closes the video and shows the page again.
+            isTv -> { manager.stop(); onClosed() }
             sheet.fullscreen -> sheet.fullscreen = false
             else -> scope.launch { sheet.collapse() }
         }
@@ -197,9 +207,15 @@ fun PlayerSheet(
             else -> (videoWExpanded / aspect).coerceIn(videoWExpanded * 9f / 16f, fullH * 0.6f)
         }
         // "youtube": the floating window of YouTube's app; else the classic bar docked above the tabs.
-        val floating = settings.miniPlayerStyle == "youtube"
+        // A remote can't drag the floating window, so TV always docks the mini player.
+        // Music mode docks it too: its bar along the bottom, as on the desktop.
+        val floating = settings.miniPlayerStyle == "youtube" && !isTv && !music.on
         val miniH = 64.dp
-        val miniW = miniH * 16f / 9f
+        // Music mode shows a square cover in the bar.
+        val miniW = if (music.on) miniH else miniH * 16f / 9f
+        // Music mode open (not fullscreen): "Now playing", with the art where the video was.
+        val nowPlaying = music.on && !sheet.fullscreen
+        val art = musicLayout(fullW, fullH, statusTop, music.video)
         // Floating window: a 16:9 video the user can move, pinch to resize and tuck into an edge.
         val floatMargin = 10.dp
         val floatW = (fullW * sheet.floatScale).coerceIn(150.dp, (fullW - floatMargin * 2).coerceAtLeast(150.dp))
@@ -209,13 +225,21 @@ fun PlayerSheet(
         val floatXDp = if (sheet.floatX.isNaN()) fullW - floatW - floatMargin else with(density) { sheet.floatX.toDp() }
         val floatYDp = if (sheet.floatY.isNaN()) floatMaxY else with(density) { sheet.floatY.toDp() }.coerceIn(floatMinY, floatMaxY)
         val collapsedTop = if (floating) floatYDp else fullH - bottomBarHeight - miniH
-        val topPad = if (sheet.fullscreen) 0.dp else statusTop * p
+        val topPad = if (sheet.fullscreen || nowPlaying) 0.dp else statusTop * p
         val sheetTop = if (floating) 0.dp else lerp(collapsedTop, 0.dp, p)
         val sheetH = if (floating) fullH else lerp(miniH, fullH, p)
-        val videoX = if (floating && !sheet.fullscreen) lerp(floatXDp, 0.dp, p) else 0.dp
-        val videoY = if (floating) lerp(floatYDp, topPad, p) else topPad
-        val videoW = lerp(if (floating) floatW else miniW, videoWExpanded, p)
-        val videoH = lerp(if (floating) floatH else miniH, videoHExpanded, p)
+        val videoX = when {
+            nowPlaying -> lerp(0.dp, art.artX, p)
+            floating && !sheet.fullscreen -> lerp(floatXDp, 0.dp, p)
+            else -> 0.dp
+        }
+        val videoY = when {
+            nowPlaying -> lerp(0.dp, art.artY, p)
+            floating -> lerp(floatYDp, topPad, p)
+            else -> topPad
+        }
+        val videoW = lerp(if (floating) floatW else miniW, if (nowPlaying) art.artW else videoWExpanded, p)
+        val videoH = lerp(if (floating) floatH else miniH, if (nowPlaying) art.artH else videoHExpanded, p)
         val rangePx = with(density) { (collapsedTop - (if (floating) statusTop else 0.dp)).toPx() }.coerceAtLeast(1f)
         val miniAlpha = if (floating) 0f else (1f - p * 4f).coerceIn(0f, 1f)
         val detailAlpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
@@ -355,10 +379,16 @@ fun PlayerSheet(
                     }
                 )
         ) {
-            if (topPad > 0.dp) Box(Modifier.fillMaxWidth().height(topPad).graphicsLayer { alpha = if (floating) p else 1f }.background(Color.Black))
+            if (topPad > 0.dp && !nowPlaying) Box(Modifier.fillMaxWidth().height(topPad).graphicsLayer { alpha = if (floating) p else 1f }.background(Color.Black))
 
             // Details below the video (or beside it on wide screens).
-            if (p > 0.01f && !sheet.fullscreen) {
+            if (p > 0.01f && nowPlaying) {
+                NowPlaying(
+                    manager, state, music, art, statusTop, dragModifier,
+                    onCollapse = { scope.launch { sheet.collapse() } },
+                    modifier = Modifier.graphicsLayer { alpha = detailAlpha },
+                )
+            } else if (p > 0.01f && !sheet.fullscreen) {
                 if (wide) {
                     Box(Modifier.offset(x = videoWExpanded).width(fullW - videoWExpanded).fillMaxHeight().padding(top = topPad).graphicsLayer { alpha = detailAlpha }) {
                         WatchDetails(manager, state, vm, onPanel = { sheet.panel = it }, onDownload = onDownload, onSave = onSave)
@@ -393,7 +423,8 @@ fun PlayerSheet(
             LaunchedEffect(sheet.fullscreen, current.id) { moreVideos = false }
             Box(
                 (if (sheet.fullscreen) Modifier.fillMaxSize() else Modifier.offset(x = videoX, y = videoY).size(videoW, videoH)
-                    .then(if (floating && p < 1f) Modifier.shadow(10.dp * (1f - p), RoundedCornerShape(12.dp * (1f - p))).clip(RoundedCornerShape(12.dp * (1f - p))) else Modifier))
+                    .then(if (floating && p < 1f) Modifier.shadow(10.dp * (1f - p).coerceIn(0f, 1f), RoundedCornerShape(12.dp * (1f - p).coerceIn(0f, 1f))).clip(RoundedCornerShape(12.dp * (1f - p).coerceIn(0f, 1f))) else Modifier)
+                    .then(if (nowPlaying) Modifier.clip(RoundedCornerShape(12.dp * p.coerceIn(0f, 1f))) else Modifier))
                     .graphicsLayer {
                         val k = 1f + 0.06f * sheet.pullUp
                         scaleX = k; scaleY = k
@@ -422,13 +453,21 @@ fun PlayerSheet(
                             )
                         }
                     }
+                    // Music mode: the cover art over the picture (the bar always, "Now playing" when on Song).
+                    if (music.on && !sheet.fullscreen && (!music.video || p < 0.5f)) {
+                        CoverArt(current.id, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
+                    }
+                    // On Video, tapping the picture opens it full screen.
+                    if (nowPlaying && music.video && p > 0.9f) {
+                        Box(Modifier.fillMaxSize().clickable { sheet.fullscreen = true })
+                    }
                     if (p < 0.05f && !floating) {
                         Box(Modifier.fillMaxSize().clickable { scope.launch { sheet.expand() } })
                     }
                     if (floating && p < 0.05f) FloatingOverlay(manager, state.isPlaying, floatControls, onExpand = { floatControls = false; scope.launch { sheet.expand() } }) {
                         manager.stop(); onClosed()
                     }
-                    if (p > 0.6f) {
+                    if (p > 0.6f && !nowPlaying) {
                         PlayerControls(
                             manager, state, sheet.fullscreen,
                             onToggleFullscreen = { sheet.fullscreen = !sheet.fullscreen },
@@ -456,11 +495,11 @@ fun PlayerSheet(
                     val appActions = com.streamtube.app.ui.LocalActions.current
                     val cards by vm.endScreen.collectAsState()
                     val pos by manager.progress.collectAsState()
-                    if (p > 0.6f && cards.isNotEmpty() && !moreVideos) EndScreenOverlay(
+                    if (p > 0.6f && !nowPlaying && cards.isNotEmpty() && !moreVideos) EndScreenOverlay(
                         cards, pos.positionMs, state.aspectRatio,
                         onOpen = { card -> card.open(manager, appActions) { sheet.fullscreen = false } },
                     )
-                    if (p > 0.6f) UpNextOverlay(state, manager, sheet.fullscreen)
+                    if (p > 0.6f && !nowPlaying) UpNextOverlay(state, manager, sheet.fullscreen)
                     androidx.compose.animation.AnimatedVisibility(
                         sheet.fullscreen && moreVideos, Modifier.align(Alignment.BottomCenter),
                         enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
@@ -522,9 +561,12 @@ fun PlayerSheet(
                             Text(branding.title ?: current.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(current.channelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
+                        // Music mode: the transport of a music bar (Previous where there is room).
+                        if (music.on && fullW > 600.dp) IconButton(onClick = { manager.previous() }) { Icon(Icons.Filled.SkipPrevious, "Previous") }
                         IconButton(onClick = { manager.togglePlay() }) {
                             Icon(if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (state.isPlaying) "Pause" else "Play")
                         }
+                        if (music.on) IconButton(onClick = { manager.next() }, enabled = state.hasNext) { Icon(Icons.Filled.SkipNext, "Next") }
                         IconButton(onClick = { manager.stop(); onClosed() }) { Icon(Icons.Filled.Close, "Close") }
                     }
                     val frac = if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f

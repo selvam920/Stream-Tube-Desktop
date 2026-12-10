@@ -18,4 +18,8 @@
     <string name="home_empty">Nothing here yet</string>
     <string name="home_subscribe">Subscribe to channels and their new videos from the last two weeks show up here.</string>
     <string name="home_refresh">Pull down to refresh.</string>
+    <string name="home_continue">Continue watching</string>
+    <string name="home_recommended">Recommended</string>
+    <string name="home_new_from_subs">New from subscriptions</string>
+    <string name="home_tv_hint">OK to play · hold OK for more</string>
 </resources>

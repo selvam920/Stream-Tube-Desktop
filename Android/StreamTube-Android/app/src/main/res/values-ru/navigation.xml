@@ -18,4 +18,8 @@
     <string name="home_empty">Здесь пока ничего нет</string>
     <string name="home_subscribe">Подпишитесь на каналы, и здесь появятся их новые видео за последние две недели.</string>
     <string name="home_refresh">Потяните вниз, чтобы обновить.</string>
+    <string name="home_continue">Продолжить просмотр</string>
+    <string name="home_recommended">Рекомендации</string>
+    <string name="home_new_from_subs">Новое в подписках</string>
+    <string name="home_tv_hint">OK — смотреть · удерживайте OK — ещё</string>
 </resources>

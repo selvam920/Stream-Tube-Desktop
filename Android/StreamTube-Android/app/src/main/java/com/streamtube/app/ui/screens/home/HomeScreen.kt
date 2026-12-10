@@ -213,6 +213,11 @@ fun HomeScreen() {
     }
     val playing by c.player.state.collectAsState()
     LaunchedEffect(playing.current?.id) { if (playing.current == null) vm.refreshIfWatchedSince() }
+    // TV: rows of videos under a large preview, like the big-screen YouTube app.
+    if (com.streamtube.app.ui.LocalIsTv.current) {
+        TvHome(vm, showTopics = !settings.hideExplore)
+        return
+    }
     com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.HomeRoute) {
         val g = gridStates[tab]
         if (g == null || (g.firstVisibleItemIndex == 0 && g.firstVisibleItemScrollOffset == 0)) vm.pager(tab).load(refresh = true)

@@ -1,5 +1,9 @@
 package com.streamtube.app.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -88,6 +92,29 @@ private val TvRippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.4
 @Composable
 fun autoGridCells(fixed: Int): GridCells =
     if (fixed > 0) GridCells.Fixed(fixed) else GridCells.Adaptive(if (LocalIsTv.current) 260.dp else 340.dp)
+
+/**
+ * TV: a white ring round a focused button and a light tint instead of the accent layer, which drew
+ * over the label and made it hard to read. Does nothing off TV.
+ */
+@Composable
+fun Modifier.tvFocusRing(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    if (!LocalIsTv.current) return this
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val ring = MaterialTheme.colorScheme.onSurface
+    return this.onFocusChanged { focused = it.isFocused }
+        .then(if (focused) Modifier.border(3.dp, ring, shape) else Modifier)
+}
+
+/** TV: button focus as a light layer in the text colour, for pages that ring their buttons. */
+@Composable
+fun TvPlainFocus(content: @Composable () -> Unit) {
+    if (!LocalIsTv.current) { content(); return }
+    CompositionLocalProvider(
+        LocalRippleConfiguration provides RippleConfiguration(color = MaterialTheme.colorScheme.onSurface, rippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.14f, hoveredAlpha = 0.08f, pressedAlpha = 0.24f)),
+        content = content,
+    )
+}
 
 /** The remote's select / OK key (and Enter on a keyboard or game pad). */
 fun KeyEvent.isSelect(): Boolean = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter || key == Key.ButtonA

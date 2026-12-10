@@ -1,5 +1,7 @@
 package com.streamtube.app.ui.screens.settings
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.ClipData
@@ -720,6 +722,9 @@ fun SettingsScreen(category: String?) {
         val isTv = com.streamtube.app.ui.LocalIsTv.current
         var selected by rememberSaveable { mutableStateOf(cat?.key ?: categories.first().key) }
         val current = categories.firstOrNull { it.key == selected } ?: categories.first()
+        // TV: the remote starts on the category being shown, not on whatever row sits beside the rail.
+        val selectedFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        if (isTv) LaunchedEffect(Unit) { kotlinx.coroutines.delay(150); runCatching { selectedFocus.requestFocus() } }
         Column(Modifier.fillMaxSize()) {
             // TV: the rail and the remote's Back key do what the arrow does.
             if (isTv) Text(
@@ -728,7 +733,7 @@ fun SettingsScreen(category: String?) {
             ) else BackTopBar(stringResource(R.string.settings_title))
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.width(340.dp).fillMaxHeight()) {
-                    RootSettings(s, env, categories, selected = current.key, showTopBar = false) { selected = it }
+                    RootSettings(s, env, categories, selected = current.key, showTopBar = false, selectedFocus = selectedFocus) { selected = it }
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(StreamTubeTheme.extra.divider))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -775,11 +780,13 @@ private fun BusyBanner(text: String, modifier: Modifier) {
 private fun RootSettings(
     s: AppSettings, env: SettingsEnv, categories: List<SettingsCategory>,
     selected: String? = null, showTopBar: Boolean = true,
+    selectedFocus: androidx.compose.ui.focus.FocusRequester? = null,
     onOpen: (String) -> Unit = { env.actions.openSettings(it) },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     if (showTopBar) BackTopBar(stringResource(R.string.settings_title))
-    Row(
+    // TV: no search box; typing with a remote is slow and the categories are all on screen.
+    if (!com.streamtube.app.ui.LocalIsTv.current) Row(
         Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(StreamTubeTheme.extra.chip).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -798,10 +805,10 @@ private fun RootSettings(
     }
     AnimatedContent(query.isBlank(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "settingsSearch") { browsing ->
         if (browsing) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "account") { AccountEntry(env) }
             items(categories, key = { it.key }) { cat ->
                 Box(
                     if (cat.key == selected) Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)).background(StreamTubeTheme.extra.chip)
+                        .then(if (selectedFocus != null) Modifier.focusRequester(selectedFocus) else Modifier)
                     else if (selected != null) Modifier.padding(horizontal = 8.dp) else Modifier
                 ) {
                     BaseRow(cat.title, cat.summary, onClick = { onOpen(cat.key) }, leading = {
@@ -835,23 +842,6 @@ private fun RootSettings(
             }
         }
     }
-}
-
-/** The account row at the top of Settings, like ReVanced's account entry. */
-@Composable
-private fun AccountEntry(env: SettingsEnv) {
-    val account by env.c.account.account.collectAsState(null)
-    BaseRow(
-        account?.name ?: stringResource(R.string.settings_sign_in),
-        account?.let { listOfNotNull(it.handle, stringResource(R.string.settings_account_signed_in)).joinToString(" · ") } ?: stringResource(R.string.settings_account_signed_out),
-        onClick = { env.actions.openAccount() },
-        leading = {
-            if (account?.avatar != null) com.streamtube.app.ui.components.Avatar(account?.avatar, 40.dp)
-            else Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.AccountCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            }
-        },
-    )
 }
 
 private suspend fun readText(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {

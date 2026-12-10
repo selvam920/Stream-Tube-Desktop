@@ -1,5 +1,8 @@
 package com.streamtube.app.ui.screens.account
 
+import com.streamtube.app.ui.tvFocusRing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -97,13 +100,20 @@ fun AccountScreen(onWebSignIn: () -> Unit) {
         }
     }
 
+    com.streamtube.app.ui.TvPlainFocus {
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Account")
+        // TV: the rail and the remote's Back key replace the arrow, as on Settings.
+        if (com.streamtube.app.ui.LocalIsTv.current) Text(
+            "Account", style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
+        ) else BackTopBar("Account")
         AnimatedContent(
             targetState = when { code != null -> 2; web != null || tv != null -> 1; else -> 0 },
             transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "account",
         ) { page ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            // Wide screens (TV, tablets): a centred column, not buttons across the whole screen.
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+              Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                 when (page) {
                     2 -> code?.let { dc ->
                         CodeSignIn(dc, onCancel = { code = null }, onApproved = { a ->
@@ -121,8 +131,10 @@ fun AccountScreen(onWebSignIn: () -> Unit) {
                     )
                     else -> SignedOut(onWebSignIn, ::startCode, busy)
                 }
+              }
             }
         }
+    }
     }
     if (confirmSignOut) {
         AlertDialog(
@@ -155,11 +167,11 @@ private fun SignedOut(onWebSignIn: () -> Unit, onCode: () -> Unit, busy: Boolean
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(28.dp))
-        Button(onClick = onWebSignIn, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(24.dp)) {
+        Button(onClick = onWebSignIn, modifier = Modifier.fillMaxWidth().height(48.dp).tvFocusRing(RoundedCornerShape(24.dp)), shape = RoundedCornerShape(24.dp)) {
             Icon(Icons.Outlined.Language, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)); Text("Sign in with Google")
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = onCode, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(24.dp)) {
+        OutlinedButton(onClick = onCode, enabled = !busy, modifier = Modifier.fillMaxWidth().height(48.dp).tvFocusRing(RoundedCornerShape(24.dp)), shape = RoundedCornerShape(24.dp)) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.Tv, null, Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp)); Text("Sign in with a code")
         }
@@ -231,11 +243,11 @@ private fun CodeSignIn(dc: DeviceCode, onCancel: () -> Unit, onApproved: (Accoun
         Spacer(Modifier.height(12.dp))
         LinearProgressIndicator(progress = { left }, modifier = Modifier.width(180.dp).clip(CircleShape))
         Spacer(Modifier.height(24.dp))
-        Button(onClick = { copy(context, dc.userCode); actions.openUrl(dc.activateUrl) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(24.dp)) {
+        Button(onClick = { copy(context, dc.userCode); actions.openUrl(dc.activateUrl) }, modifier = Modifier.fillMaxWidth().height(48.dp).tvFocusRing(RoundedCornerShape(24.dp)), shape = RoundedCornerShape(24.dp)) {
             Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)); Text("Open youtube.com/activate")
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = { copy(context, dc.userCode); actions.toast("Code copied") }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(24.dp)) {
+        OutlinedButton(onClick = { copy(context, dc.userCode); actions.toast("Code copied") }, modifier = Modifier.fillMaxWidth().height(48.dp).tvFocusRing(RoundedCornerShape(24.dp)), shape = RoundedCornerShape(24.dp)) {
             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)); Text("Copy code")
         }
         Spacer(Modifier.height(24.dp))

@@ -1,5 +1,8 @@
 package com.streamtube.app.ui.screens.watch
 
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.ui.focus.onFocusChanged
 import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
@@ -149,6 +152,8 @@ fun PlayerControls(
     onSwipeDown: () -> Unit = {},
     /** Fullscreen: tapping the title opens the description beside the video, as on YouTube. */
     onTitleClick: () -> Unit = {},
+    /** More videos (TV: Up next) is showing over the player and holds the remote. */
+    moreOpen: Boolean = false,
 ) {
     val appActions = com.streamtube.app.ui.LocalActions.current
     val container = com.streamtube.app.ui.LocalContainer.current
@@ -166,9 +171,11 @@ fun PlayerControls(
     var swipe by remember { mutableStateOf<Pair<ImageVector, Float>?>(null) }
     val step = settings.doubleTapSeekSec
 
+    // The player's menu opens in its own window (a dialog on TV): no auto-hide behind it.
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     // Auto-hide while playing.
-    LaunchedEffect(visible, interaction, state.isPlaying, scrubMs) {
-        if (visible && state.isPlaying && scrubMs == null) {
+    LaunchedEffect(visible, interaction, state.isPlaying, scrubMs, windowFocused) {
+        if (visible && state.isPlaying && scrubMs == null && windowFocused) {
             delay(settings.controlsTimeoutSec * 1000L)
             visible = false
         }
@@ -187,17 +194,35 @@ fun PlayerControls(
     val latestSwipeUp by rememberUpdatedState(onSwipeUp)
     val latestSwipeDown by rememberUpdatedState(onSwipeDown)
 
-    // TV remote: with the controls hidden the video holds focus; Left / Right seek, OK, Up or Down
-    // show the controls with Play focused. Back hides them again before leaving full screen.
+    // TV remote: with the controls hidden the video holds focus; Left / Right seek, OK plays or
+    // pauses and shows the controls, Up shows them on the seek bar, Down on Play.
     val isTv = LocalIsTv.current
     val layerFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
+    val seekFocus = remember { FocusRequester() }
     var focusPlay by remember { mutableStateOf(false) }
-    LaunchedEffect(isTv) { if (isTv) { delay(50); runCatching { layerFocus.requestFocus() } } }
-    LaunchedEffect(visible) {
+    var focusSeek by remember { mutableStateOf(false) }
+    // Where the remote is: on the video itself, or on one of the controls.
+    var layerFocused by remember { mutableStateOf(false) }
+    // A video opens with its controls up: the remote starts on Play, not on the video under them.
+    LaunchedEffect(isTv) { if (isTv) { delay(50); if (visible) focusPlay = true else runCatching { layerFocus.requestFocus() } } }
+    // Up next holds the remote while it shows; closing it brings the controls back on Play.
+    val latestMoreOpen by rememberUpdatedState(moreOpen)
+    var wasMoreOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(moreOpen) {
         if (!isTv) return@LaunchedEffect
-        if (!visible) runCatching { layerFocus.requestFocus() }
+        if (moreOpen) { wasMoreOpen = true; visible = false }
+        else if (wasMoreOpen) { wasMoreOpen = false; visible = true; focusPlay = true; interaction++ }
+    }
+    LaunchedEffect(visible, focusPlay, focusSeek) {
+        if (!isTv) return@LaunchedEffect
+        if (!visible) { if (!latestMoreOpen) runCatching { layerFocus.requestFocus() } }
+        else if (focusSeek) { delay(30); if (runCatching { seekFocus.requestFocus() }.isFailure) runCatching { playFocus.requestFocus() }; focusSeek = false }
         else if (focusPlay) { delay(30); runCatching { playFocus.requestFocus() }; focusPlay = false }
+    }
+    // Back from the menu: its window took focus, so hand it back to the controls (or the video).
+    LaunchedEffect(windowFocused) {
+        if (isTv && windowFocused && !latestMoreOpen) { delay(30); runCatching { if (visible) playFocus.requestFocus() else layerFocus.requestFocus() } }
     }
     fun keySeek(side: SeekSide) {
         val stepMs = step * 1000L
@@ -214,16 +239,22 @@ fun PlayerControls(
             Key.MediaFastForward -> { if (down) keySeek(SeekSide.Forward); return@onPreviewKeyEvent true }
             Key.MediaRewind -> { if (down) keySeek(SeekSide.Back); return@onPreviewKeyEvent true }
         }
-        if (visible || scrubMs != null) {
-            // Controls showing: the remote moves between them; any key keeps them up.
+        // Controls showing and one of them focused: the remote moves between them; any key keeps them
+        // up. If the video itself still holds focus, keys work as with the controls hidden.
+        if ((visible || scrubMs != null) && !layerFocused) {
             if (down) interaction++
             return@onPreviewKeyEvent false
         }
         when {
             e.key == Key.DirectionLeft -> { if (down) keySeek(SeekSide.Back); true }
             e.key == Key.DirectionRight -> { if (down) keySeek(SeekSide.Forward); true }
-            e.key == Key.DirectionUp || e.key == Key.DirectionDown || e.isSelect() -> {
-                if (down) { focusPlay = true; visible = true; interaction++ }
+            e.isSelect() -> {
+                // OK plays or pauses at once, as on YouTube's TV app, and shows where the video is.
+                if (down) { manager.togglePlay(); focusPlay = true; visible = true; interaction++ }
+                true
+            }
+            e.key == Key.DirectionUp || e.key == Key.DirectionDown -> {
+                if (down) { if (e.key == Key.DirectionUp && state.current?.isLive != true) focusSeek = true else focusPlay = true; visible = true; interaction++ }
                 true
             }
             else -> false
@@ -234,7 +265,7 @@ fun PlayerControls(
         // Gesture layer.
         Box(
             Modifier.fillMaxSize()
-                .then(if (isTv) Modifier.focusRequester(layerFocus).focusable() else Modifier)
+                .then(if (isTv) Modifier.focusRequester(layerFocus).onFocusChanged { layerFocused = it.isFocused }.focusable() else Modifier)
                 .pointerInput(Unit) {
                     // YouTube's taps: one tap shows or hides the controls; a double tap on the left or
                     // right seeks; while that seek is showing, each further tap on the same side seeks
@@ -388,8 +419,13 @@ fun PlayerControls(
         ) {
             if (isTv) {
                 TvControls(
-                    manager, state, progress, scrubMs, playFocus, compact = !fullscreen,
+                    manager, state, progress, scrubMs, playFocus, seekFocus, compact = !fullscreen,
                     onAction = { interaction++ }, onOpenSettings = onOpenSettings,
+                    onSeekKey = { forward -> keySeek(if (forward) SeekSide.Forward else SeekSide.Back); interaction++ },
+                    // Down under the buttons opens Up next (when there is something to show).
+                    onMore = if (state.details?.related?.any { it is com.streamtube.app.data.model.VideoItem } == true) {
+                        { visible = false; latestSwipeUp() }
+                    } else null,
                     onCaptions = {
                         when {
                             state.captions.isEmpty() -> appActions.toast("Captions aren't available for this video")
@@ -599,10 +635,13 @@ private fun TvControls(
     progress: com.streamtube.app.player.Progress,
     scrubMs: Long?,
     playFocus: FocusRequester,
+    seekFocus: FocusRequester,
     compact: Boolean,
     onAction: () -> Unit,
     onOpenSettings: () -> Unit,
     onCaptions: () -> Unit,
+    onSeekKey: (forward: Boolean) -> Unit,
+    onMore: (() -> Unit)? = null,
 ) {
     val settings = LocalSettings.current
     val live = state.current?.isLive == true
@@ -625,15 +664,40 @@ private fun TvControls(
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = edge, end = edge, bottom = if (compact) 8.dp else 24.dp)) {
             if (!live) {
-                Seekbar(
-                    positionMs = progress.positionMs, bufferedMs = progress.bufferedMs, durationMs = progress.durationMs,
-                    segments = if (settings.sbEnabled) state.segments else emptyList(),
-                    chapters = if (settings.seekbarChapters) state.details?.chapters.orEmpty() else emptyList(),
-                    showThumb = true, scrubMs = scrubMs,
-                    onScrub = { onAction() }, onSeek = { manager.seekTo(it) },
-                )
+                // The seek bar is a stop of its own: focused, Left / Right seek and OK plays or pauses.
+                var seekFocused by remember { mutableStateOf(false) }
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        .background(if (seekFocused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                        .focusRequester(seekFocus)
+                        .onFocusChanged { seekFocused = it.isFocused }
+                        .onPreviewKeyEvent { e ->
+                            val down = e.type == KeyEventType.KeyDown
+                            when {
+                                e.key == Key.DirectionLeft || e.key == Key.DirectionRight -> { if (down) onSeekKey(e.key == Key.DirectionRight); true }
+                                e.isSelect() -> { if (down) { manager.togglePlay(); onAction() }; true }
+                                else -> false
+                            }
+                        }
+                        .focusable()
+                        .padding(horizontal = 8.dp, vertical = if (seekFocused) 6.dp else 0.dp)
+                ) {
+                    Seekbar(
+                        positionMs = progress.positionMs, bufferedMs = progress.bufferedMs, durationMs = progress.durationMs,
+                        segments = if (settings.sbEnabled) state.segments else emptyList(),
+                        chapters = if (settings.seekbarChapters) state.details?.chapters.orEmpty() else emptyList(),
+                        showThumb = true, scrubMs = scrubMs,
+                        onScrub = { onAction() }, onSeek = { manager.seekTo(it) },
+                    )
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp).onPreviewKeyEvent { e ->
+                    // The buttons are the last row: Down opens Up next below them.
+                    if (onMore != null && e.key == Key.DirectionDown) { if (e.type == KeyEventType.KeyDown) onMore(); true } else false
+                },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 TvControlButton(Icons.Rounded.SkipPrevious, "Previous", enabled = state.hasPrevious || progress.positionMs > 3000) { manager.previous(); onAction() }
                 val playIcon = when { state.ended -> Icons.Rounded.Replay; state.isPlaying -> Icons.Rounded.Pause; else -> Icons.Rounded.PlayArrow }
                 TvControlButton(playIcon, if (state.isPlaying) "Pause" else "Play", big = true, modifier = Modifier.focusRequester(playFocus)) { manager.togglePlay(); onAction() }
@@ -658,17 +722,30 @@ private fun TvControls(
                     if (state.selectedCaption != null) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaptionOff, "Captions",
                     enabled = state.captions.isNotEmpty(),
                 ) { onCaptions(); onAction() }
+                // Audio only sits beside Settings on TV (one press, no menu); lit while on.
+                if (!live) TvControlButton(
+                    if (state.audioOnly) Icons.Filled.Headphones else Icons.Outlined.Headphones,
+                    "Audio only", active = state.audioOnly,
+                ) { manager.setAudioOnly(!state.audioOnly); onAction() }
                 TvControlButton(Icons.Rounded.Settings, "Settings") { onAction(); onOpenSettings() }
+            }
+            // A hint that more waits below, as on YouTube's TV app.
+            if (onMore != null && !compact) Row(
+                Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
+                Text("Up next", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge)
             }
         }
     }
 }
 
 @Composable
-private fun TvControlButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, big: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+private fun TvControlButton(icon: ImageVector, desc: String, modifier: Modifier = Modifier, big: Boolean = false, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
     val size = if (big) 52.dp else 44.dp
     Box(
-        modifier.size(size).clip(RoundedCornerShape(12.dp)).background(if (big) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+        modifier.size(size).clip(RoundedCornerShape(12.dp)).background(if (big || active) Color.White.copy(alpha = 0.18f) else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -26,6 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -133,24 +138,45 @@ fun UpNextOverlay(state: PlayerState, manager: PlayerManager, fullscreen: Boolea
     }
 }
 
-/** Fullscreen's "More videos": swipe up on the video (or tap More videos) for a row of recommendations. */
+/**
+ * Fullscreen's "More videos": swipe up on the video (or tap More videos) for a row of recommendations.
+ * TV: "Up next", opened with Down under the player buttons; the remote starts on the first video, and
+ * Up or Back closes the row.
+ */
 @Composable
 fun MoreVideosShelf(related: List<VideoItem>, onPlay: (VideoItem) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     var dragged by remember { mutableFloatStateOf(0f) }
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
+    val firstFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (isTv) {
+        androidx.activity.compose.BackHandler { onClose() }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { firstFocus.requestFocus() } }
+    }
     Column(
         modifier.fillMaxWidth()
+            .then(
+                if (!isTv) Modifier else Modifier.onPreviewKeyEvent { e ->
+                    if (e.key == androidx.compose.ui.input.key.Key.DirectionUp) {
+                        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) onClose()
+                        true
+                    } else false
+                }
+            )
             .offset(y = (dragged.coerceAtLeast(0f) / 2.75f).dp)
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.92f))))
             .draggable(rememberDraggableState { dragged += it }, Orientation.Vertical, onDragStopped = { v -> if (dragged > 120f || v > 1500f) onClose(); dragged = 0f })
             .padding(top = 28.dp, bottom = 16.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("More videos", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close", tint = Color.White) }
+            Text(if (isTv) "Up next" else "More videos", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).then(if (isTv) Modifier.padding(vertical = 8.dp) else Modifier))
+            if (!isTv) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close", tint = Color.White) }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(related, key = { it.id }) { v ->
-                Column(Modifier.width(240.dp).clip(RoundedCornerShape(8.dp)).clickable { onPlay(v) }) {
+            itemsIndexed(related, key = { _, v -> v.id }) { i, v ->
+                Column(
+                    Modifier.width(240.dp).then(if (i == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                        .clip(RoundedCornerShape(8.dp)).clickable { onPlay(v) }.then(if (isTv) Modifier.padding(4.dp) else Modifier)
+                ) {
                     Box {
                         AsyncImage(v.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
                         if (v.durationSec > 0) Text(

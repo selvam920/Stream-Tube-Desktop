@@ -184,8 +184,11 @@ fun PlayerSheet(
     // TV only plays full screen (or as music mode's Now playing): never the phone's watch page.
     LaunchedEffect(isTv, music.on, sheet.fullscreen) { if (isTv && !music.on && !sheet.fullscreen) sheet.fullscreen = true }
 
+    // Fullscreen's More videos row (TV: Up next) over the picture.
+    var moreVideos by remember { mutableStateOf(false) }
     BackHandler(enabled = sheet.progress.targetValue > 0.5f) {
         when {
+            moreVideos -> moreVideos = false
             sheet.panel != null -> sheet.panel = null
             // TV has no watch page and no mini player: Back closes the video and shows the page again.
             isTv -> { manager.stop(); onClosed() }
@@ -419,7 +422,6 @@ fun PlayerSheet(
             // picture moves into the space left of it, whole, like YouTube's.
             val panelW = (fullW * 0.42f).coerceIn(300.dp, 440.dp)
             val sideW by androidx.compose.animation.core.animateDpAsState(if (sheet.fullscreen && sheet.panel != null) panelW else 0.dp, label = "sidePanel")
-            var moreVideos by remember { mutableStateOf(false) }
             LaunchedEffect(sheet.fullscreen, current.id) { moreVideos = false }
             Box(
                 (if (sheet.fullscreen) Modifier.fillMaxSize() else Modifier.offset(x = videoX, y = videoY).size(videoW, videoH)
@@ -477,6 +479,7 @@ fun PlayerSheet(
                             onTitleClick = { if (state.details != null) sheet.panel = if (sheet.panel == WatchPanel.Description) null else WatchPanel.Description },
                             onSwipeUp = { if (state.details?.related?.any { it is com.streamtube.app.data.model.VideoItem } == true) moreVideos = true },
                             onSwipeDown = { if (moreVideos) moreVideos = false else if (settings.swipeToDismissFullscreen) sheet.fullscreen = false },
+                            moreOpen = moreVideos,
                             fullscreenActions = {
                                 FullscreenActions(
                                     vm, state,
@@ -506,6 +509,8 @@ fun PlayerSheet(
                         exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
                     ) {
                         val related = state.details?.related.orEmpty().filterIsInstance<com.streamtube.app.data.model.VideoItem>().filter { !it.isShort }
+                            // TV's "Up next": what plays next (the queue's next, or the first suggestion) leads.
+                            .let { list -> if (isTv) (listOfNotNull(state.upNext) + list).distinctBy { it.id } else list }
                         MoreVideosShelf(related, onPlay = { v -> moreVideos = false; manager.play(v) }, onClose = { moreVideos = false })
                     }
                 }

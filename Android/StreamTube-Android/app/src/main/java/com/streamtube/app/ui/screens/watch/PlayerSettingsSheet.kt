@@ -1,5 +1,14 @@
 package com.streamtube.app.ui.screens.watch
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -74,13 +83,43 @@ fun PlayerSettingsSheet(
 ) {
     var page by remember { mutableStateOf(Page.Main) }
     val cfg = LocalConfiguration.current
-    val isLandscape = cfg.screenWidthDp > cfg.screenHeightDp
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
+    // TV rows stay full size: they are read from the sofa and stepped through with the remote.
+    val isLandscape = cfg.screenWidthDp > cfg.screenHeightDp && !isTv
+    val body: @Composable () -> Unit = { SettingsPages(page, { page = it }, isTv, isLandscape, manager, state, zoom, onZoom, showStats, onStats, onDismiss) }
+    if (isTv) {
+        // TV: a panel down the right side, like YouTube's TV app. Back steps out of a sub-page first.
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            androidx.activity.compose.BackHandler(enabled = page != Page.Main) { page = Page.Main }
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(380.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 16.dp)
+                ) { body() }
+            }
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = if (isLandscape) 340.dp else BottomSheetDefaults.SheetMaxWidth,
         dragHandle = if (isLandscape) null else { { BottomSheetDefaults.DragHandle() } },
-    ) {
+    ) { body() }
+}
+
+/** Focus for the selected choice on a sub-page, so the remote starts on it. */
+private val LocalSelectedFocus = androidx.compose.runtime.staticCompositionLocalOf<FocusRequester?> { null }
+
+@Composable
+private fun SettingsPages(
+    page: Page, setPage: (Page) -> Unit, isTv: Boolean, isLandscape: Boolean,
+    manager: PlayerManager, state: PlayerState, zoom: Boolean, onZoom: (Boolean) -> Unit,
+    showStats: Boolean, onStats: (Boolean) -> Unit, onDismiss: () -> Unit,
+) {
         AnimatedContent(
             page,
             transitionSpec = {
@@ -89,7 +128,19 @@ fun PlayerSettingsSheet(
             },
             label = "playerSettings",
         ) { p ->
-            Column(Modifier.fillMaxWidth().heightIn(max = if (isLandscape) 220.dp else 560.dp).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(top = if (isLandscape) 6.dp else 0.dp, bottom = if (isLandscape) 6.dp else 12.dp)) {
+            val group = remember { FocusRequester() }
+            val selected = remember { FocusRequester() }
+            // TV: the remote starts on the selected choice, else the first row.
+            if (isTv) LaunchedEffect(Unit) {
+                delay(60)
+                if (runCatching { selected.requestFocus() }.isFailure) runCatching { group.requestFocus() }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(LocalSelectedFocus provides if (isTv) selected else null) {
+            Column(
+                Modifier.fillMaxWidth().then(if (isTv) Modifier.fillMaxHeight() else Modifier.heightIn(max = if (isLandscape) 220.dp else 560.dp))
+                    .focusRequester(group).focusGroup()
+                    .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(top = if (isLandscape) 6.dp else 0.dp, bottom = if (isLandscape) 6.dp else 12.dp)
+            ) {
                 when (p) {
                     Page.Main -> {
                         val qualityLabel = when {
@@ -97,14 +148,14 @@ fun PlayerSettingsSheet(
                             state.selectedQuality == 0 -> "Auto" + (state.playingQuality.takeIf { it > 0 }?.let { " (${it}p)" } ?: "")
                             else -> "${state.selectedQuality}p"
                         }
-                        if (!state.audioOnly && state.qualities.isNotEmpty()) MenuRow(Icons.Outlined.Tune, "Quality", qualityLabel, isLandscape) { page = Page.Quality }
-                        if (state.current?.isLive != true) MenuRow(Icons.Outlined.Speed, "Playback speed", if (state.speed == 1f) "Normal" else Format.speed(state.speed), isLandscape) { page = Page.Speed }
+                        if (!state.audioOnly && state.qualities.isNotEmpty()) MenuRow(Icons.Outlined.Tune, "Quality", qualityLabel, isLandscape) { setPage(Page.Quality) }
+                        if (state.current?.isLive != true) MenuRow(Icons.Outlined.Speed, "Playback speed", if (state.speed == 1f) "Normal" else Format.speed(state.speed), isLandscape) { setPage(Page.Speed) }
                         MenuRow(Icons.Outlined.ClosedCaption, "Captions", state.captions.firstOrNull { it.id == state.selectedCaption }?.label ?: if (state.captions.isEmpty()) "Unavailable" else "Off", isLandscape) {
-                            if (state.captions.isNotEmpty()) page = Page.Captions
+                            if (state.captions.isNotEmpty()) setPage(Page.Captions)
                         }
-                        if (state.audioTracks.size > 1) MenuRow(Icons.AutoMirrored.Outlined.VolumeUp, "Audio track", state.audioTracks.firstOrNull { it.id == state.selectedAudio }?.label ?: "Default", isLandscape) { page = Page.Audio }
+                        if (state.audioTracks.size > 1) MenuRow(Icons.AutoMirrored.Outlined.VolumeUp, "Audio track", state.audioTracks.firstOrNull { it.id == state.selectedAudio }?.label ?: "Default", isLandscape) { setPage(Page.Audio) }
                         ToggleRow(Icons.Outlined.Loop, "Loop video", state.loop, isLandscape) { manager.setLoop(it) }
-                        if (state.current?.isLive != true) ToggleRow(Icons.Outlined.Headphones, "Audio only", state.audioOnly, isLandscape) { manager.setAudioOnly(it); onDismiss() }
+                        if (state.current?.isLive != true && !isTv) ToggleRow(Icons.Outlined.Headphones, "Audio only", state.audioOnly, isLandscape) { manager.setAudioOnly(it); onDismiss() }
                         ToggleRow(Icons.Outlined.AspectRatio, "Zoom to fill", zoom, isLandscape) { onZoom(it) }
                         val music by manager.music.collectAsState()
                         ToggleRow(Icons.Outlined.MusicNote, "Music mode", music.on, isLandscape) { manager.setMusicMode(it); onDismiss() }
@@ -112,11 +163,11 @@ fun PlayerSettingsSheet(
                             state.sleepAtEnd -> "End of video"
                             state.sleepAt > 0 -> "${((state.sleepAt - System.currentTimeMillis()) / 60_000 + 1)} min left"
                             else -> "Off"
-                        }, isLandscape) { page = Page.Sleep }
+                        }, isLandscape) { setPage(Page.Sleep) }
                         ToggleRow(Icons.Outlined.Info, "Stats for nerds", showStats, isLandscape) { onStats(it); onDismiss() }
                     }
                     Page.Quality -> {
-                        Header("Quality", isLandscape) { page = Page.Main }
+                        Header("Quality", isLandscape) { setPage(Page.Main) }
                         Choice("Auto", "Adjusts to your connection", state.selectedQuality == 0, isLandscape) { manager.applyQuality(0); onDismiss() }
                         state.qualities.forEach { q ->
                             Choice(q.label, if (q.height >= 2160) "4K" else if (q.height >= 1440) "HD" else if (q.height >= 720) "HD" else null, state.selectedQuality == q.height, isLandscape) {
@@ -125,7 +176,7 @@ fun PlayerSettingsSheet(
                         }
                     }
                     Page.Speed -> {
-                        Header("Playback speed", isLandscape) { page = Page.Main }
+                        Header("Playback speed", isLandscape) { setPage(Page.Main) }
                         var custom by remember { mutableFloatStateOf(state.speed) }
                         Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
                             Text(Format.speed(custom), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -136,24 +187,24 @@ fun PlayerSettingsSheet(
                         }
                     }
                     Page.Captions -> {
-                        Header("Captions", isLandscape) { page = Page.Main }
+                        Header("Captions", isLandscape) { setPage(Page.Main) }
                         Choice("Off", null, state.selectedCaption == null, isLandscape) { manager.selectCaption(null); onDismiss() }
                         state.captions.forEach { c -> Choice(c.label, null, state.selectedCaption == c.id, isLandscape) { manager.selectCaption(c.id); onDismiss() } }
                     }
                     Page.Audio -> {
-                        Header("Audio track", isLandscape) { page = Page.Main }
+                        Header("Audio track", isLandscape) { setPage(Page.Main) }
                         state.audioTracks.forEach { a -> Choice(a.label, null, state.selectedAudio == a.id, isLandscape) { manager.selectAudio(a.id); onDismiss() } }
                     }
                     Page.Sleep -> {
-                        Header("Sleep timer", isLandscape) { page = Page.Main }
+                        Header("Sleep timer", isLandscape) { setPage(Page.Main) }
                         Choice("Off", null, state.sleepAt == 0L && !state.sleepAtEnd, isLandscape) { manager.setSleepTimer(0); onDismiss() }
                         listOf(10, 15, 20, 30, 45, 60).forEach { m -> Choice("$m minutes", null, false, isLandscape) { manager.setSleepTimer(m); onDismiss() } }
                         Choice("End of video", null, state.sleepAtEnd, isLandscape) { manager.setSleepTimer(-1); onDismiss() }
                     }
                 }
             }
+            }
         }
-    }
 }
 
 @Composable
@@ -182,13 +233,15 @@ private fun ToggleRow(icon: ImageVector, title: String, checked: Boolean, compac
         Icon(icon, null)
         Spacer(Modifier.width(20.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange, modifier = if (compact) Modifier.scale(0.8f) else Modifier)
+        // TV: the row is the one focus stop; the switch only shows the state.
+        Switch(checked = checked, onCheckedChange = if (com.streamtube.app.ui.LocalIsTv.current) null else onChange, modifier = if (compact) Modifier.scale(0.8f) else Modifier)
     }
 }
 
 @Composable
 private fun Choice(title: String, badge: String?, selected: Boolean, compact: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = if (compact) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val sel = LocalSelectedFocus.current
+    Row(Modifier.fillMaxWidth().then(if (selected && sel != null) Modifier.focusRequester(sel) else Modifier).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = if (compact) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Check, null, Modifier.size(22.dp), tint = if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
         Spacer(Modifier.width(20.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge)

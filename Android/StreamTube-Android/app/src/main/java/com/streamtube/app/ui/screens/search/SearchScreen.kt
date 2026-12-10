@@ -183,6 +183,8 @@ fun SearchScreen(initial: String?) {
     var field by remember { mutableStateOf(TextFieldValue(initial.orEmpty(), TextRange(initial.orEmpty().length))) }
     var editing by remember { mutableStateOf(initial.isNullOrBlank()) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
+    // TV: after any search the remote is handed to the results (first video), never left on the rail.
+    var focusResults by remember { mutableStateOf(isTv && !initial.isNullOrBlank()) }
     val submitted by vm.submitted.collectAsState()
 
     LaunchedEffect(Unit) {
@@ -195,9 +197,9 @@ fun SearchScreen(initial: String?) {
         if (actions.handleLink(q.trim())) return
         field = TextFieldValue(q, TextRange(q.length))
         editing = false
-        // On TV the field keeps focus with the keyboard put away, so Down goes straight to the results;
-        // clearing focus would leave the remote with nothing selected.
-        if (isTv) keyboard?.hide() else focusManager.clearFocus()
+        // On TV the remote moves to the results (the first video once they load); clearing focus alone
+        // would leave it with nothing selected, or on the rail.
+        if (isTv) { keyboard?.hide(); focusResults = true } else focusManager.clearFocus()
         vm.submit(q)
     }
 
@@ -253,7 +255,7 @@ fun SearchScreen(initial: String?) {
             if (showSuggestions) {
                 Suggestions(vm, field.text, onPick = { go(it) }, onFill = { field = TextFieldValue("$it ", TextRange(it.length + 1)); vm.input.value = it }, onDelete = { confirmDelete = it })
             } else {
-                Results(vm)
+                Results(vm, takeFocus = focusResults, onFocusTaken = { focusResults = false })
             }
         }
     }
@@ -302,7 +304,7 @@ private fun SuggestionRow(icon: androidx.compose.ui.graphics.vector.ImageVector,
 }
 
 @Composable
-private fun Results(vm: SearchViewModel) {
+private fun Results(vm: SearchViewModel, takeFocus: Boolean = false, onFocusTaken: () -> Unit = {}) {
     val state by vm.results.collectAsState()
     val filter by vm.filter.collectAsState()
     val filters by vm.filters.collectAsState()
@@ -314,9 +316,28 @@ private fun Results(vm: SearchViewModel) {
     listState.OnNearEnd { vm.loadMore() }
     val items = remember(state.items, cf) { cf?.apply(state.items, allowShorts = true) ?: state.items }
     if (sheet) FiltersSheet(filters, onDismiss = { sheet = false }) { vm.setFilters(it); sheet = false }
+    // TV, after a suggestion was picked: the remote waits on Filters, then moves to the first result once it loads
+    // (unless the user has already moved it somewhere else).
+    val filterFocus = remember { FocusRequester() }
+    val firstFocus = remember { FocusRequester() }
+    var filterHasFocus by remember { mutableStateOf(false) }
+    var wantFirst by remember { mutableStateOf(false) }
+    LaunchedEffect(takeFocus) {
+        if (!takeFocus) return@LaunchedEffect
+        kotlinx.coroutines.delay(100)
+        runCatching { filterFocus.requestFocus() }
+        wantFirst = true
+        onFocusTaken()
+    }
+    LaunchedEffect(wantFirst, items.isNotEmpty()) {
+        if (!wantFirst || items.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(150)
+        if (filterHasFocus) runCatching { firstFocus.requestFocus() }
+        wantFirst = false
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterButton(filters.activeCount) { sheet = true }
+            FilterButton(filters.activeCount, Modifier.focusRequester(filterFocus).onFocusChanged { filterHasFocus = it.hasFocus }) { sheet = true }
             ChipRow(SearchFilter.entries.map { it.label }, filter.ordinal, { vm.setFilter(SearchFilter.entries[it]) }, contentPadding = PaddingValues(start = 4.dp, end = 12.dp))
         }
         when {
@@ -334,10 +355,12 @@ private fun Results(vm: SearchViewModel) {
                     items(items.size, key = { items[it].key }, span = { i ->
                         androidx.compose.foundation.lazy.grid.GridItemSpan(if (items[i] is VideoItem) 1 else maxLineSpan)
                     }) { i ->
-                        when (val item = items[i]) {
-                            is VideoItem -> VideoCard(item, Modifier.animateItem(), progress = progress[item.id] ?: 0f, queue = null)
-                            is ChannelItem -> ChannelRow(item)
-                            is PlaylistItem -> PlaylistRow(item)
+                        Box(Modifier.animateItem().then(if (i == 0) Modifier.focusRequester(firstFocus) else Modifier)) {
+                            when (val item = items[i]) {
+                                is VideoItem -> VideoCard(item, progress = progress[item.id] ?: 0f, queue = null)
+                                is ChannelItem -> ChannelRow(item)
+                                is PlaylistItem -> PlaylistRow(item)
+                            }
                         }
                     }
                     if (state.loadingMore) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
@@ -362,9 +385,9 @@ private fun Results(vm: SearchViewModel) {
 }
 
 @Composable
-private fun FilterButton(active: Int, onClick: () -> Unit) {
+private fun FilterButton(active: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.padding(start = 12.dp, end = 4.dp).height(32.dp).clip(RoundedCornerShape(8.dp))
+        modifier.padding(start = 12.dp, end = 4.dp).height(32.dp).clip(RoundedCornerShape(8.dp))
             .background(if (active > 0) MaterialTheme.colorScheme.onSurface else StreamTubeTheme.extra.chip)
             .clickable(onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,

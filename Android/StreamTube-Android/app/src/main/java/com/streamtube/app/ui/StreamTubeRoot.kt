@@ -1,5 +1,8 @@
 package com.streamtube.app.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.res.stringResource
 import com.streamtube.app.R
 import android.Manifest
@@ -275,11 +278,14 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
             }
             val backStack by nav.currentBackStackEntryAsState()
             val dest = backStack?.destination
-            val showNav = dest != null && !((dest.hasRoute<SearchRoute>() && !isTv) || (dest.hasRoute<SettingsRoute>() && !isTv) || dest.hasRoute<ShortsViewerRoute>() || (settings.shortsFullscreen && dest.hasRoute<ShortsRoute>() && !isTv) || dest.hasRoute<WebSignInRoute>() || dest.hasRoute<AccountRoute>())
+            val showNav = dest != null && !((dest.hasRoute<SearchRoute>() && !isTv) || (dest.hasRoute<SettingsRoute>() && !isTv) || dest.hasRoute<ShortsViewerRoute>() || (settings.shortsFullscreen && dest.hasRoute<ShortsRoute>() && !isTv) || dest.hasRoute<WebSignInRoute>() || (dest.hasRoute<AccountRoute>() && !isTv))
             // TV: the tabs sit in a rail on the left, the standard for a remote; phones keep the bottom bar.
             val showBottomBar = showNav && !isTv
             val showRail = showNav && isTv && !sheet.fullscreen
             val railW = if (showRail) TV_RAIL_WIDTH else 0.dp
+            val railScope = rememberCoroutineScope()
+            val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+            val pageFocusReq = remember { androidx.compose.ui.focus.FocusRequester() }
             val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val barHeight = if (showBottomBar) 56.dp + navInset else navInset
             val p = if (hasPlayer) sheet.progress.value else 0f
@@ -310,6 +316,14 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
                 tabs.firstOrNull { d.hasRoute(it.route::class) }?.let { activeTab = it.route::class.qualifiedName }
             }
             val currentTab = activeTab ?: start::class.qualifiedName
+
+            // TV: OK on a rail item opens its page and then moves the remote into it, which closes the rail.
+            var railFocused by remember { mutableStateOf(false) }
+            fun intoPage() = railScope.launch {
+                delay(350)
+                if (!railFocused) return@launch // the page took focus itself (Search's box)
+                if (!focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)) runCatching { pageFocusReq.requestFocus() }
+            }
 
             fun selectTab(t: Tab) {
                 val name = t.route::class.qualifiedName
@@ -342,7 +356,7 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
                 NavHost(
                     navController = nav,
                     startDestination = start,
-                    modifier = Modifier.fillMaxSize().padding(start = railW, bottom = barHeight + miniSpace),
+                    modifier = Modifier.fillMaxSize().padding(start = railW, bottom = barHeight + miniSpace).focusRequester(pageFocusReq).focusGroup(),
                     enterTransition = { pushEnter() },
                     exitTransition = { pushExit() },
                     popEnterTransition = { popEnter() },
@@ -388,14 +402,16 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
                 }
 
                 if (showRail) {
-                    TvRail(Modifier.align(Alignment.TopStart).padding(bottom = miniSpace)) {
+                    TvRail(Modifier.align(Alignment.TopStart).padding(bottom = miniSpace), onFocus = { railFocused = it }) {
                         RailItem(Tab(SearchRoute(null), R.string.action_search, AppIcons.SearchOutlined, AppIcons.SearchOutlined), dest.hasRoute<SearchRoute>()) {
-                            if (!dest.hasRoute<SearchRoute>()) actions.openSearch()
+                            if (!dest.hasRoute<SearchRoute>()) actions.openSearch(); intoPage()
                         }
-                        tabs.forEach { t -> RailItem(t, currentTab == t.route::class.qualifiedName && !dest.hasRoute<SearchRoute>() && !dest.hasRoute<SettingsRoute>()) { selectTab(t) } }
+                        tabs.forEach { t -> RailItem(t, currentTab == t.route::class.qualifiedName && !dest.hasRoute<SearchRoute>() && !dest.hasRoute<SettingsRoute>() && !dest.hasRoute<AccountRoute>()) { selectTab(t); intoPage() } }
                         Spacer(Modifier.weight(1f))
+                        // Sign in / the account lives here, above Settings (it used to be the first row of Settings).
+                        AccountRailItem(dest.hasRoute<AccountRoute>()) { if (!dest.hasRoute<AccountRoute>()) actions.openAccount(); intoPage() }
                         RailItem(Tab(SettingsRoute(null), R.string.action_settings, AppIcons.SettingsOutlined, AppIcons.SettingsOutlined), dest.hasRoute<SettingsRoute>()) {
-                            if (!dest.hasRoute<SettingsRoute>()) actions.openSettings()
+                            if (!dest.hasRoute<SettingsRoute>()) actions.openSettings(); intoPage()
                         }
                     }
                 }
@@ -546,7 +562,7 @@ private val LocalRailOpen = androidx.compose.runtime.compositionLocalOf { false 
 
 /** TV: the tabs down the left edge, with Search at the top and Settings at the bottom. */
 @Composable
-private fun TvRail(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun TvRail(modifier: Modifier, onFocus: (Boolean) -> Unit = {}, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
     val width by androidx.compose.animation.core.animateDpAsState(if (open) TV_RAIL_OPEN_WIDTH else TV_RAIL_WIDTH, tween(160), label = "rail")
     Row(modifier.fillMaxHeight().width(width)) {
@@ -554,7 +570,7 @@ private fun TvRail(modifier: Modifier, content: @Composable androidx.compose.fou
             Modifier.weight(1f).fillMaxHeight()
                 .background(if (open) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background)
                 .statusBarsPadding().padding(vertical = 16.dp, horizontal = 6.dp)
-                .onFocusChanged { open = it.hasFocus }
+                .onFocusChanged { open = it.hasFocus; onFocus(it.hasFocus) }
                 .focusGroup(),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
         ) { CompositionLocalProvider(LocalRailOpen provides open) { content() } }
@@ -575,6 +591,28 @@ private fun RailItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
         if (open) {
             Spacer(Modifier.width(16.dp))
             Text(stringResource(tab.label), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false)
+        }
+    }
+}
+
+/** The rail's account item: the avatar and name when signed in, else a Sign in item. */
+@Composable
+private fun AccountRailItem(selected: Boolean, onClick: () -> Unit) {
+    val open = LocalRailOpen.current
+    val account by LocalContainer.current.account.account.collectAsState(null)
+    val label = account?.name ?: stringResource(R.string.settings_sign_in)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(if (selected) StreamTubeTheme.extra.chip else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val avatar = account?.avatar
+        if (avatar != null) com.streamtube.app.ui.components.Avatar(avatar, 24.dp)
+        else Icon(androidx.compose.material.icons.Icons.Outlined.AccountCircle, label, Modifier.size(24.dp))
+        if (open) {
+            Spacer(Modifier.width(16.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false)
         }
     }
 }

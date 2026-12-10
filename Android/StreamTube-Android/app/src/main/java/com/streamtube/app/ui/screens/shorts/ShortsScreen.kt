@@ -470,7 +470,9 @@ private fun ShortPage(
                 Icon(tapIcon ?: Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(44.dp))
             }
         }
-        if (isTv && active) {
+        // Every page keeps its focus target: the old Short holds the remote until the new one takes it, so
+        // paging never drops focus onto the side bar (which would open and close it).
+        if (isTv) {
             Box(
                 Modifier.fillMaxSize().focusRequester(videoFocus)
                     .focusProperties { right = railFocus; left = infoFocus }
@@ -479,7 +481,8 @@ private fun ShortPage(
                         val down = e.type == KeyEventType.KeyDown
                         when (e.key) {
                             Key.DirectionUp, Key.ChannelUp, Key.MediaPrevious -> if (down) onStep(-1) else true
-                            Key.DirectionDown, Key.ChannelDown, Key.MediaNext -> if (down) onStep(1) else true
+                            // Down never leaves the Short, even on the last one while more load.
+                            Key.DirectionDown, Key.ChannelDown, Key.MediaNext -> { if (down) onStep(1); true }
                             Key.MediaPlayPause, Key.Spacebar -> { if (down) togglePlay(); true }
                             Key.MediaPlay -> { if (down && !shorts.player.isPlaying) togglePlay(); true }
                             Key.MediaPause -> { if (down && shorts.player.isPlaying) togglePlay(); true }

@@ -28,6 +28,8 @@ interface AppActions {
     fun share(title: String, url: String)
     fun openUrl(url: String)
     fun toast(message: String, actionLabel: String? = null, action: (() -> Unit)? = null)
+    /** Asks once for the notification permission (download progress); a no-op where it isn't needed. */
+    fun askNotifications() {}
     fun back()
     fun handleLink(url: String): Boolean
 }

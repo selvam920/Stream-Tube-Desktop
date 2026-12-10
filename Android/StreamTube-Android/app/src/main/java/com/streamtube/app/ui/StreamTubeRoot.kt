@@ -1,6 +1,10 @@
 package com.streamtube.app.ui
 
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -163,7 +167,8 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
         LaunchedEffect(Unit) {
             container.updater.cleanupDownloadedApks()
             if (settings.checkUpdates) {
-                container.updater.checkForUpdate(manual = false)
+                // A TV gets a banner, not a dialog that takes the remote's next key press.
+                container.updater.checkForUpdate(manual = false, prompt = !isTv)
             }
         }
 
@@ -207,6 +212,14 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
                 override fun openUrl(url: String) {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
+                // Player controls are a media notification, which Android shows without this permission;
+                // only download progress needs it, so the app asks when the first download starts.
+                override fun askNotifications() {
+                    if (!isTv && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+
                 override fun toast(message: String, actionLabel: String?, action: (() -> Unit)?) {
                     scope.launch {
                         snackbar.currentSnackbarData?.dismiss()
@@ -256,9 +269,6 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
         LaunchedEffect(hasPlayer) {
             if (hasPlayer) {
                 hooks.ensureMediaSession()
-                if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
             } else {
                 sheet.fullscreen = false
                 sheet.progress.snapTo(1f)
@@ -478,6 +488,8 @@ fun StreamTubeRoot(container: AppContainer, hooks: ActivityHooks, links: Flow<St
                         action = data.visuals.actionLabel?.let { label -> { TextButton(onClick = { data.performAction() }) { Text(label, color = MaterialTheme.colorScheme.secondary) } } },
                     ) { Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
+
+                if (isTv) TvUpdateBanner(updateState, showUpdateDialog, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 32.dp))
             }
 
             menuFor?.let { (v, pid, fromHistory) ->
@@ -527,12 +539,9 @@ private fun AppUpdateDialog(
                     Text("Stream Tube ${release.version} is available.", style = MaterialTheme.typography.bodyMedium)
                     if (release.notes.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            release.notes.take(400),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 8,
-                            overflow = TextOverflow.Ellipsis,
+                        com.streamtube.app.ui.components.ReleaseNotes(
+                            release.notes,
+                            Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                         )
                     }
                 }
@@ -683,3 +692,39 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.popEnter(): EnterT
     slideInHorizontally(tween(DURATION, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(DURATION))
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.popExit(): ExitTransition =
     slideOutHorizontally(tween(DURATION, easing = FastOutSlowInEasing)) { it / 8 } + fadeOut(tween(DURATION / 2))
+
+/**
+ * On a TV the update found at startup is announced here for a few seconds, once per version. It takes no
+ * focus, so the remote keeps browsing; Settings › About has the Update button.
+ */
+@Composable
+private fun TvUpdateBanner(state: com.streamtube.app.data.update.UpdateState, dialogOpen: Boolean, modifier: Modifier) {
+    val version = (state as? com.streamtube.app.data.update.UpdateState.Available)?.release?.version
+    var announced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(version) {
+        if (version != null && version != announced) {
+            announced = version
+            visible = true
+            delay(12_000)
+            visible = false
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(visible && !dialogOpen, modifier, enter = fadeIn(), exit = fadeOut()) {
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shadowElevation = 6.dp,
+        ) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.SystemUpdate, null, Modifier.size(28.dp))
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("Stream Tube $version is available", style = MaterialTheme.typography.titleSmall)
+                    Text("Update it from Settings › About", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f))
+                }
+            }
+        }
+    }
+}

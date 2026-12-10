@@ -255,6 +255,9 @@ fun DownloadDialog(video: VideoItem, onDismiss: () -> Unit) {
     val qualities = listOf(2160, 1440, 1080, 720, 480, 360, 240, 144)
     var quality by remember { mutableIntStateOf(s.dlQuality) }
     var audio by remember { mutableStateOf(s.dlAudioOnly) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val asksNotifications = android.os.Build.VERSION.SDK_INT >= 33 && !com.streamtube.app.ui.LocalIsTv.current &&
+        androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Download") },
@@ -275,11 +278,16 @@ fun DownloadDialog(video: VideoItem, onDismiss: () -> Unit) {
                     "If a quality isn't available, the closest lower one is used.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
                 )
+                if (asksNotifications) Text(
+                    "Stream Tube will then ask to show notifications, so you can follow the download's progress.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+                )
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 scope.launch { c.downloads.enqueue(video, audio, quality) }
+                actions.askNotifications()
                 actions.toast("Download started", "View") { actions.openDownloads() }
                 onDismiss()
             }) { Text("Download") }

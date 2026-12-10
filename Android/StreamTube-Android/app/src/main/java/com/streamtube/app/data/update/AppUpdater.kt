@@ -80,7 +80,8 @@ class AppUpdater(
         }
     }
 
-    fun checkForUpdate(manual: Boolean) {
+    /** [prompt] false (TV at startup) finds the update without opening the dialog; the TV shows a banner instead. */
+    fun checkForUpdate(manual: Boolean, prompt: Boolean = true) {
         if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
         _state.value = UpdateState.Checking
         scope.launch {
@@ -89,7 +90,7 @@ class AppUpdater(
                 onSuccess = { release ->
                     if (release != null) {
                         _state.value = UpdateState.Available(release)
-                        _showDialog.value = true
+                        if (prompt || manual) _showDialog.value = true
                     } else {
                         _state.value = UpdateState.UpToDate
                     }
@@ -186,7 +187,7 @@ class AppUpdater(
                 tag = tag,
                 version = version,
                 name = releaseObj["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: tag,
-                notes = releaseObj["body"]?.jsonPrimitive?.content.orEmpty(),
+                notes = androidNotes(tag, releaseObj["body"]?.jsonPrimitive?.content.orEmpty()),
                 apkName = name,
                 apkUrl = url,
                 apkSize = size,
@@ -309,4 +310,47 @@ class AppUpdater(
             )
         }
     }
+}
+
+private fun headingLevel(line: String): Int {
+    val n = line.takeWhile { it == '#' }.length
+    return if (n > 0 && line.getOrNull(n) == ' ') n else 0
+}
+
+/**
+ * The part of a release's notes that is about the Android app. A desktop release that carries the APK
+ * keeps only its Android section; the title, install steps and the downloads table are left out.
+ */
+internal fun androidNotes(tag: String, body: String): String {
+    val lines = body.replace("\r", "").lines()
+    if (!tag.startsWith("android-")) {
+        val start = lines.indexOfFirst { headingLevel(it) >= 2 && it.contains("Android", ignoreCase = true) }
+        if (start >= 0) {
+            val lv = headingLevel(lines[start])
+            val end = (start + 1 until lines.size).firstOrNull { headingLevel(lines[it]) in 1..lv } ?: lines.size
+            return tidyNotes(lines.subList(start + 1, end))
+        }
+    }
+    return tidyNotes(lines)
+}
+
+private fun tidyNotes(lines: List<String>): String {
+    val out = mutableListOf<String>()
+    var skipBelow = 0
+    for (l in lines) {
+        val lv = headingLevel(l)
+        if (skipBelow > 0) {
+            if (lv in 1..skipBelow) skipBelow = 0 else continue
+        }
+        val t = l.trim()
+        val heading = t.trimStart('#').trim()
+        when {
+            lv > 0 && heading.equals("Downloads", ignoreCase = true) -> skipBelow = lv
+            lv in 1..2 && out.none { it.isNotBlank() } && heading.contains("Stream Tube", ignoreCase = true) -> Unit
+            lv > 0 && heading.equals("What's Changed", ignoreCase = true) -> Unit
+            t.startsWith("Download ") || t.startsWith("**Full Changelog**") -> Unit
+            else -> out += l
+        }
+    }
+    return out.joinToString("\n").trim()
 }

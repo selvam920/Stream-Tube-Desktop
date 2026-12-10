@@ -93,6 +93,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     private val pagers = HashMap<HomeTab, Pager<ContentItem>>()
 
+    /** TV Home: where the remote and each row are, kept while a video plays or another tab is open. */
+    internal val tvRows = TvRows()
+
     /** Kept here so each chip keeps its scroll position while other tabs are open. */
     val gridStates = HashMap<HomeTab, androidx.compose.foundation.lazy.grid.LazyGridState>()
 
@@ -206,15 +209,19 @@ fun HomeScreen() {
     if (selected > tabs.lastIndex) selected = 0
     val tab = tabs[selected]
     val gridStates = vm.gridStates
-    // Back on Home (or back from the player) after watching something: follow it.
+    // Back on Home (or back from the player) after watching something: follow it. Not on TV, where
+    // the rows stay as they were while the remote is in them (the card just played would otherwise
+    // move away); Home in the rail refreshes them, and Continue watching follows history by itself.
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, isTv) {
+        if (isTv) return@LaunchedEffect
         lifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { vm.refreshIfWatchedSince() }
     }
     val playing by c.player.state.collectAsState()
-    LaunchedEffect(playing.current?.id) { if (playing.current == null) vm.refreshIfWatchedSince() }
+    LaunchedEffect(playing.current?.id) { if (playing.current == null && !isTv) vm.refreshIfWatchedSince() }
     // TV: rows of videos under a large preview, like the big-screen YouTube app.
-    if (com.streamtube.app.ui.LocalIsTv.current) {
+    if (isTv) {
         TvHome(vm, showTopics = !settings.hideExplore)
         return
     }

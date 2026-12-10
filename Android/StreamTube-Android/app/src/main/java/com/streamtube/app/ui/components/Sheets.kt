@@ -55,6 +55,17 @@ import com.streamtube.app.ui.LocalActions
 import com.streamtube.app.ui.LocalContainer
 import com.streamtube.app.ui.LocalSettings
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 
 /** Long-press / three-dot menu of a video. */
 @Composable
@@ -70,7 +81,8 @@ fun VideoMenuSheet(
     val actions = LocalActions.current
     val scope = rememberCoroutineScope()
     val playing = c.player.state.collectAsState().value.current != null
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    val isTv = com.streamtube.app.ui.LocalIsTv.current
+    val body: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             VideoThumbnail(video, Modifier.width(112.dp), shape = RoundedCornerShape(8.dp), showBadges = false)
             Spacer(Modifier.width(12.dp))
@@ -80,7 +92,9 @@ fun VideoMenuSheet(
             }
         }
         Hairline(Modifier.padding(vertical = 6.dp))
-        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+        Column(
+            (if (isTv) Modifier.verticalScroll(rememberScrollState()) else Modifier.navigationBarsPadding()).padding(bottom = 8.dp)
+        ) {
             if (playlistId != null) {
                 val liked = playlistId == com.streamtube.app.data.db.AppDatabase.LIKED
                 val watchLater = playlistId == com.streamtube.app.data.db.AppDatabase.WATCH_LATER
@@ -136,6 +150,31 @@ fun VideoMenuSheet(
             }
         }
     }
+    if (isTv) TvSidePanel(onDismiss, content = body)
+    else ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) { body() }
+}
+
+/**
+ * TV: a panel down the right side instead of a bottom sheet (a sheet's drag handle was a dead focus
+ * stop for the remote), like the player's options. The remote starts on its first row; Back closes it.
+ */
+@Composable
+fun TvSidePanel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val group = remember { FocusRequester() }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(380.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 16.dp)
+                    .focusRequester(group).focusGroup(),
+                content = content,
+            )
+        }
+        LaunchedEffect(Unit) { delay(60); runCatching { group.requestFocus() } }
+    }
 }
 
 @Composable
@@ -157,7 +196,7 @@ fun SaveToPlaylistSheet(video: VideoItem, onDismiss: () -> Unit) {
     var member by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var creating by remember { mutableStateOf(false) }
     LaunchedEffect(video.id) { member = c.library.playlistsContaining(video.id) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val body: @Composable ColumnScope.() -> Unit = {
         Text("Save video to...", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         LazyColumn(Modifier.navigationBarsPadding()) {
             items(playlists.filter { it.id != AppDatabase.LIKED }, key = { it.id }) { p ->
@@ -181,6 +220,8 @@ fun SaveToPlaylistSheet(video: VideoItem, onDismiss: () -> Unit) {
             item { MenuItem(Icons.Outlined.Add, "New playlist") { creating = true } }
         }
     }
+    if (com.streamtube.app.ui.LocalIsTv.current) TvSidePanel(onDismiss, content = body)
+    else ModalBottomSheet(onDismissRequest = onDismiss) { body() }
     if (creating) NameDialog("New playlist", "", "Create", onDismiss = { creating = false }) { name ->
         scope.launch {
             val id = c.library.createPlaylist(name)

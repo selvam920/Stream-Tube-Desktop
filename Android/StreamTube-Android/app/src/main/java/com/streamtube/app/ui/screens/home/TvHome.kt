@@ -36,10 +36,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +78,7 @@ import com.streamtube.app.ui.components.rememberBranding
 import com.streamtube.app.ui.theme.StreamTubeTheme
 import com.streamtube.app.util.Format
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -104,12 +103,23 @@ private val CARD_SHAPE = RoundedCornerShape(8.dp)
  * Up/Down go row to row, onto the card the remote last left in that row. The default nearest-item
  * search picked whatever card sat above or below, and found nothing once the row above had scrolled away.
  */
-private class TvRows {
+internal class TvRows {
     /** Rows (by list index) that have shown videos; a row stays here after it scrolls out of view. */
     val seen = mutableSetOf<Int>()
     /** The remembered card of each row on screen now. */
     val requesters = mutableMapOf<Int, FocusRequester>()
+    /** The row the remote is in, -1 before it has been in any. */
     var current = -1
+
+    // Kept in the view model with the rest: Home leaves the screen while a video plays full screen,
+    // and Back should land on the card that was played, with every row where it was.
+    val column = LazyListState()
+    val rowStates = HashMap<Int, LazyListState>()
+    val last = mutableStateMapOf<Int, Int>()
+    val firstKeys = HashMap<Int, String>()
+    var hero by mutableStateOf<VideoItem?>(null)
+    var playedRow = -1
+    var playedLast: Map<Int, Int> = emptyMap()
 }
 
 private val LocalRows = staticCompositionLocalOf { TvRows() }
@@ -136,42 +146,63 @@ internal fun TvHome(vm: HomeViewModel, showTopics: Boolean) {
     }
     val topics = if (showTopics) vm.tabs.filterIsInstance<HomeTab.Topic>() else emptyList()
 
-    var hero by remember { mutableStateOf<VideoItem?>(null) }
-    val shown = hero ?: continueWatching.firstOrNull() ?: forYouItems.firstOrNull { it is VideoItem && !it.isShort } as VideoItem?
+    val rows = vm.tvRows
+    val column = rows.column
+    val shown = rows.hero ?: continueWatching.firstOrNull() ?: forYouItems.firstOrNull { it is VideoItem && !it.isShort } as VideoItem?
+    val onFocused: (VideoItem) -> Unit = { rows.hero = it }
 
-    val column = rememberLazyListState()
-    // History loads a moment after the feed: when Continue watching appears above Recommended, show it
-    // instead of keeping Recommended at the top.
-    LaunchedEffect(continueWatching.isNotEmpty()) {
-        if (continueWatching.isNotEmpty() && column.firstVisibleItemIndex == 1 && column.firstVisibleItemScrollOffset == 0) column.scrollToItem(0)
-    }
-    // Opening Home puts the remote on the first row's card, not in the side rail.
-    val rowsReq = remember { FocusRequester() }
-    val ready = continueWatching.isNotEmpty() || forYouItems.isNotEmpty()
-    LaunchedEffect(ready) {
-        if (!ready) return@LaunchedEffect
-        delay(150)
-        runCatching { rowsReq.requestFocus() }
-    }
-    com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.HomeRoute) {
-        if (column.firstVisibleItemIndex == 0 && column.firstVisibleItemScrollOffset == 0) forYou.load(refresh = true)
-        else column.animateScrollToItem(0)
-    }
-
-    val rows = remember { TvRows() }
     val scope = rememberCoroutineScope()
-    fun step(dir: Int): Boolean {
-        val target = (if (dir > 0) rows.seen.filter { it > rows.current }.minOrNull() else rows.seen.filter { it < rows.current }.maxOrNull())
-            ?: return false
+    /** Puts the remote on [target]'s remembered card, scrolling the row back into view first if needed. */
+    fun focusRow(target: Int) {
         val req = rows.requesters[target]
-        if (req != null && runCatching { req.requestFocus() }.isSuccess) return true
-        // Scrolled out of view: bring the row back, then onto its card.
+        if (req != null && runCatching { req.requestFocus() }.isSuccess) return
         scope.launch {
             column.scrollToItem(target)
             withFrameNanos { }
             rows.requesters[target]?.let { r -> runCatching { r.requestFocus() } }
         }
+    }
+    fun step(dir: Int): Boolean {
+        val target = (if (dir > 0) rows.seen.filter { it > rows.current }.minOrNull() else rows.seen.filter { it < rows.current }.maxOrNull())
+            ?: return false
+        focusRow(target)
         return true
+    }
+
+    // History loads a moment after the feed: when Continue watching appears above Recommended, show it
+    // instead of keeping Recommended at the top (only before the remote has been in the rows).
+    LaunchedEffect(continueWatching.isNotEmpty()) {
+        if (rows.current < 0 && continueWatching.isNotEmpty() && column.firstVisibleItemIndex == 1 && column.firstVisibleItemScrollOffset == 0) column.scrollToItem(0)
+    }
+    // Opening Home puts the remote in the rows, not in the side rail: on the card it was on (back from
+    // a video, or from another tab), else on the first row.
+    val rowsReq = remember { FocusRequester() }
+    val ready = continueWatching.isNotEmpty() || forYouItems.isNotEmpty()
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        delay(150)
+        if (rows.current >= 0) focusRow(rows.current) else runCatching { rowsReq.requestFocus() }
+    }
+    // Back from a video: the closed player hands focus to the first card it finds, so put the remote
+    // back on the card that was played.
+    val playingId = c.player.state.collectAsState().value.current?.id
+    LaunchedEffect(playingId) {
+        if (playingId != null) {
+            // Noted as the video starts: the focus Android hands out on the way back overwrites both.
+            if (rows.current >= 0) { rows.playedRow = rows.current; rows.playedLast = rows.last.toMap() }
+            return@LaunchedEffect
+        }
+        val row = rows.playedRow.takeIf { it >= 0 } ?: return@LaunchedEffect
+        rows.playedRow = -1
+        delay(100)
+        rows.last.putAll(rows.playedLast)
+        rows.current = row
+        withFrameNanos { }
+        focusRow(row)
+    }
+    com.streamtube.app.ui.OnTabReselect(com.streamtube.app.ui.HomeRoute) {
+        if (column.firstVisibleItemIndex == 0 && column.firstVisibleItemScrollOffset == 0) forYou.load(refresh = true)
+        else column.animateScrollToItem(0)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -195,20 +226,20 @@ internal fun TvHome(vm: HomeViewModel, showTopics: Boolean) {
                 }
                 row("continue") {
                     if (continueWatching.isNotEmpty()) VideoShelf(
-                        stringResource(R.string.home_continue), continueWatching, progress, onFocused = { hero = it },
+                        stringResource(R.string.home_continue), continueWatching, progress, onFocused = onFocused,
                     )
                 }
                 row("recommended") {
-                    PagerShelf(stringResource(R.string.home_recommended), forYou, filter, progress, showError = true) { hero = it }
+                    PagerShelf(stringResource(R.string.home_recommended), forYou, filter, progress, showError = true, onFocused = onFocused)
                 }
                 row("shorts") {
-                    if (shorts.size >= 3) ShortsShelf(stringResource(R.string.nav_shorts), shorts) { hero = it }
+                    if (shorts.size >= 3) ShortsShelf(stringResource(R.string.nav_shorts), shorts, onFocused = onFocused)
                 }
                 row("recent") {
-                    PagerShelf(stringResource(R.string.home_new_from_subs), vm.pager(HomeTab.Recent), filter, progress) { hero = it }
+                    PagerShelf(stringResource(R.string.home_new_from_subs), vm.pager(HomeTab.Recent), filter, progress, onFocused = onFocused)
                 }
                 topics.forEach { t ->
-                    row("topic-${t.labelRes}") { PagerShelf(stringResource(t.labelRes), vm.pager(t), filter, progress) { hero = it } }
+                    row("topic-${t.labelRes}") { PagerShelf(stringResource(t.labelRes), vm.pager(t), filter, progress, onFocused = onFocused) }
                 }
             }
         }
@@ -330,12 +361,20 @@ private fun Shelf(
     onMore: (() -> Unit)? = null,
     item: @Composable (index: Int, req: FocusRequester?, focused: () -> Unit) -> Unit,
 ) {
-    val state: LazyListState = rememberLazyListState()
-    var last by rememberSaveable { mutableIntStateOf(0) }
-    if (last > count - 1) last = 0
-    val req = remember { FocusRequester() }
     val rows = LocalRows.current
     val rowIndex = LocalRowIndex.current
+    val state: LazyListState = remember(rows, rowIndex) { rows.rowStates.getOrPut(rowIndex) { LazyListState() } }
+    val last = (rows.last[rowIndex] ?: 0).let { if (it > count - 1) 0 else it }
+    // A refreshed row (or a newly watched video at the front of Continue watching) starts again from its first card.
+    val firstKey = if (count > 0) key(0).toString() else null
+    LaunchedEffect(firstKey) {
+        val seenFirst = rows.firstKeys[rowIndex]
+        if (firstKey != null && firstKey != seenFirst) {
+            if (seenFirst != null) { rows.last[rowIndex] = 0; state.scrollToItem(0) }
+            rows.firstKeys[rowIndex] = firstKey
+        }
+    }
+    val req = remember { FocusRequester() }
     DisposableEffect(rows, rowIndex, req) {
         rows.seen += rowIndex
         rows.requesters[rowIndex] = req
@@ -355,7 +394,7 @@ private fun Shelf(
                 horizontalArrangement = Arrangement.spacedBy(GAP),
                 modifier = Modifier.fillMaxWidth().focusGroup(),
             ) {
-                items(count, key = key) { i -> item(i, if (i == last) req else null) { last = i; rows.current = rowIndex } }
+                items(count, key = key) { i -> item(i, if (i == last) req else null) { rows.last[rowIndex] = i; rows.current = rowIndex } }
             }
         }
     }

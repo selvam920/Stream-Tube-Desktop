@@ -351,6 +351,7 @@ class PlayerManager(
             .setTitle(video.title)
             .setArtist(video.channelName)
             .setDisplayTitle(video.title)
+            .setSubtitle(video.channelName)
             .apply { if (video.thumbnail.isNotBlank()) setArtworkUri(android.net.Uri.parse(video.thumbnail)) }
             .build()
         player.stop()

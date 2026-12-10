@@ -27,6 +27,7 @@ object MediaSources {
         .setTitle(d.title)
         .setArtist(d.channelName)
         .setDisplayTitle(d.title)
+        .setSubtitle(d.channelName) // the line under the title in the car and the notification
         .setArtworkUri(cover ?: Uri.parse(d.thumbnail))
         .setMediaType(if (cover != null) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_VIDEO)
         .build()

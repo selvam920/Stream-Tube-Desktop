@@ -81,6 +81,11 @@
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
+            <!-- Android Automotive: the app also has a launcher activity, so its media centre
+                 lists this service only with this opt-in. -->
+            <meta-data
+                android:name="androidx.car.app.launchable"
+                android:value="true" />
         </service>
 
         <!-- Android Auto: Stream Tube is a media app there (music only, no video). -->
